@@ -2,13 +2,29 @@ import CoreData
 import SwiftUI
 
 enum ListKind {
-    case shared, personal, watched
+    case shared, personal, archive
 
     var navigationTitle: String {
         switch self {
         case .shared: return "Gemeinsam"
         case .personal: return "Einzeln"
-        case .watched: return "Gesehen"
+        case .archive: return "Archiv"
+        }
+    }
+}
+
+enum ArchiveSection: Hashable { case seen, rejected }
+enum ArchiveScope: Hashable { case together, mine, partner }
+
+enum ArchiveSort: String, CaseIterable, Identifiable {
+    case recent, rating, ratedAt, alphabetical
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .recent: return "Zuletzt hinzugefügt"
+        case .rating: return "Bewertung"
+        case .ratedAt: return "Bewertet am"
+        case .alphabetical: return "Alphabetisch"
         }
     }
 }
@@ -23,36 +39,15 @@ struct TitleListView: View {
 
     @State private var provider: String?
     @State private var showPartnerList = false
-    @State private var watchedScope = WatchedScope.together
+    @State private var section = ArchiveSection.seen
+    @State private var scope = ArchiveScope.mine
+    @State private var sort = ArchiveSort.recent
     @State private var showAdd = false
     @State private var searchText = ""
 
     private var me: String { identity.memberID }
     private var partner: String { Partner.name(from: titles, me: me) }
-
-    private var baseList: [WatchTitle] {
-        _ = votes.count // Stimmen-Änderungen lösen Neuberechnung aus
-        switch kind {
-        case .shared:
-            return titles.filter { !$0.watched && $0.isMatched }
-        case .personal:
-            return titles.filter {
-                !$0.watched && !$0.isMatched && !$0.isArchiveOnly
-                    && (showPartnerList ? $0.addedByID != me : $0.addedByID == me)
-            }
-        case .watched:
-            switch watchedScope {
-            case .together:
-                return titles.filter(\.watched)
-                    .sorted { ($0.watchedAt ?? .distantPast) > ($1.watchedAt ?? .distantPast) }
-            case .mine, .partner:
-                let member = watchedScope == .mine ? me : partnerID
-                guard let member else { return [] }
-                return titles.filter { $0.hasSeen(member) }
-                    .sorted { seenDate($0, member) > seenDate($1, member) }
-            }
-        }
-    }
+    private var persistence: PersistenceController { .shared }
 
     /// ID der anderen Person, abgeleitet aus vorhandenen Einträgen.
     private var partnerID: String? {
@@ -63,8 +58,71 @@ struct TitleListView: View {
         return nil
     }
 
-    private func seenDate(_ title: WatchTitle, _ member: String) -> Date {
-        title.vote(of: member)?.updatedAt ?? .distantPast
+    /// Person, deren Archiv gezeigt wird (nil = gemeinsam gesehen).
+    private var archiveMember: String? {
+        switch effectiveScope {
+        case .together: return nil
+        case .mine: return me
+        case .partner: return partnerID ?? "–"
+        }
+    }
+
+    private var effectiveScope: ArchiveScope {
+        section == .rejected && scope == .together ? .mine : scope
+    }
+
+    private var baseList: [WatchTitle] {
+        _ = votes.count // Stimmen-Änderungen lösen Neuberechnung aus
+        switch kind {
+        case .shared:
+            return titles.filter { !$0.watched && $0.isMatched }
+        case .personal:
+            let member = showPartnerList ? partnerID : me
+            guard let member else { return [] }
+            return titles.filter { !$0.watched && !$0.isMatched && $0.decision(of: member) == .yes }
+        case .archive:
+            return sorted(archiveList)
+        }
+    }
+
+    private var archiveList: [WatchTitle] {
+        switch (section, effectiveScope) {
+        case (.seen, .together):
+            return titles.filter(\.watched)
+        case (.seen, _):
+            guard let member = archiveMember else { return [] }
+            return titles.filter { $0.hasSeen(member) }
+        case (.rejected, _):
+            guard let member = archiveMember else { return [] }
+            return titles.filter { $0.hasRejected(member) }
+        }
+    }
+
+    private func sorted(_ list: [WatchTitle]) -> [WatchTitle] {
+        let member = effectiveScope == .together ? nil : archiveMember
+        func recent(_ t: WatchTitle) -> Date {
+            if member == nil { return t.watchedAt ?? .distantPast }
+            return t.vote(of: member!)?.updatedAt ?? .distantPast
+        }
+        func alphabetical(_ a: WatchTitle, _ b: WatchTitle) -> Bool {
+            a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+        }
+        switch sort {
+        case .recent:
+            return list.sorted { recent($0) > recent($1) }
+        case .alphabetical:
+            return list.sorted(by: alphabetical)
+        case .rating:
+            return list.sorted {
+                let (a, b) = ($0.rating(of: member), $1.rating(of: member))
+                return a != b ? a > b : alphabetical($0, $1)
+            }
+        case .ratedAt:
+            return list.sorted {
+                let (a, b) = ($0.ratedAt(of: member) ?? .distantPast, $1.ratedAt(of: member) ?? .distantPast)
+                return a != b ? a > b : alphabetical($0, $1)
+            }
+        }
     }
 
     private var filtered: [WatchTitle] {
@@ -86,46 +144,23 @@ struct TitleListView: View {
     var body: some View {
         NavigationStack {
             List {
-                if kind == .personal {
-                    Picker("Liste", selection: $showPartnerList) {
-                        Text("Meine").tag(false)
-                        Text(partner).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                if kind == .watched {
-                    Picker("Liste", selection: $watchedScope) {
-                        Text("Zusammen").tag(WatchedScope.together)
-                        Text("Ich").tag(WatchedScope.mine)
-                        Text(partner).tag(WatchedScope.partner)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
+                pickers
                 ForEach(filtered) { title in
                     NavigationLink {
                         TitleDetailView(title: title)
                     } label: {
-                        if kind == .watched, watchedScope != .together {
-                            ArchiveRow(title: title, member: watchedScope == .mine ? me : (partnerID ?? ""))
-                        } else if kind == .watched {
-                            WatchedRow(title: title, me: me)
-                        } else {
-                            TitleRow(title: title, me: me, partner: partner)
-                        }
+                        row(for: title)
                     }
                     .swipeActions(edge: .leading) {
                         Button {
-                            PersistenceController.shared.setWatched(!title.watched, on: title)
+                            persistence.setWatched(!title.watched, on: title)
                         } label: {
-                            Label(title.watched ? "Ungesehen" : "Gesehen",
+                            Label(title.watched ? "Ungesehen" : "Zusammen gesehen",
                                   systemImage: title.watched ? "arrow.uturn.backward" : "checkmark")
                         }
                         .tint(.accentColor)
                     }
+                    .swipeActions(edge: .trailing) { decisionSwipeActions(for: title) }
                 }
             }
             .overlay {
@@ -135,13 +170,100 @@ struct TitleListView: View {
             .searchable(text: $searchText, prompt: "In der Liste suchen")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { providerMenu }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAdd = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Titel hinzufügen")
+                if kind == .archive {
+                    ToolbarItem(placement: .topBarTrailing) { sortMenu }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showAdd = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Titel hinzufügen")
+                    }
                 }
             }
             .sheet(isPresented: $showAdd) { AddTitleView() }
         }
+    }
+
+    @ViewBuilder private var pickers: some View {
+        switch kind {
+        case .shared:
+            EmptyView()
+        case .personal:
+            Picker("Liste", selection: $showPartnerList) {
+                Text("Meine").tag(false)
+                Text(partner).tag(true)
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        case .archive:
+            VStack(spacing: 10) {
+                Picker("Bereich", selection: $section) {
+                    Text("Gesehen").tag(ArchiveSection.seen)
+                    Text("Abgelehnt").tag(ArchiveSection.rejected)
+                }
+                .pickerStyle(.segmented)
+                Picker("Person", selection: $scope) {
+                    if section == .seen { Text("Zusammen").tag(ArchiveScope.together) }
+                    Text("Ich").tag(ArchiveScope.mine)
+                    Text(partner).tag(ArchiveScope.partner)
+                }
+                .pickerStyle(.segmented)
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            .onChange(of: section) { _, new in
+                if new == .rejected, scope == .together { scope = .mine }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(for title: WatchTitle) -> some View {
+        if kind == .archive {
+            if section == .seen, effectiveScope == .together {
+                WatchedRow(title: title, me: me)
+            } else {
+                ArchiveRow(title: title,
+                           member: archiveMember ?? me,
+                           editable: effectiveScope == .mine,
+                           showRating: section == .seen)
+            }
+        } else {
+            TitleRow(title: title, me: me, partner: partner)
+        }
+    }
+
+    /// Schnelles Ändern der eigenen Entscheidung per Wischgeste nach links.
+    @ViewBuilder private func decisionSwipeActions(for title: WatchTitle) -> some View {
+        let current = title.decision(of: me)
+        if current != .yes {
+            Button {
+                persistence.setDecision(.yes, on: title, by: identity)
+            } label: { Label("Will ich sehen", systemImage: "hand.thumbsup") }
+                .tint(.accentColor)
+        }
+        if current != .seen {
+            Button {
+                persistence.setDecision(.seen, on: title, by: identity)
+            } label: { Label("Schon gesehen", systemImage: "eye") }
+                .tint(.gray)
+        }
+        if current != .no {
+            Button {
+                persistence.setDecision(.no, on: title, by: identity)
+            } label: { Label("Eher nicht", systemImage: "hand.thumbsdown") }
+                .tint(.orange)
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sortierung", selection: $sort) {
+                ForEach(ArchiveSort.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("Sortieren")
     }
 
     private var providerMenu: some View {
@@ -178,18 +300,24 @@ struct TitleListView: View {
                 ContentUnavailableView("Leer", systemImage: "tray",
                                        description: Text(showPartnerList
                                            ? "\(partner) hat keine offenen Einzeltitel."
-                                           : "Mit + einen Titel hinzufügen. \(partner) bekommt ihn im Feed vorgeschlagen."))
-            case .watched:
-                switch watchedScope {
-                case .together:
+                                           : "Mit + einen Titel hinzufügen. \(partner) bekommt ihn vorgeschlagen."))
+            case .archive:
+                switch (section, effectiveScope) {
+                case (.seen, .together):
                     ContentUnavailableView("Noch nichts zusammen gesehen", systemImage: "checkmark.circle",
-                                           description: Text("Nach links wischen oder im Detail „Als gesehen markieren“ wählen."))
-                case .mine:
-                    ContentUnavailableView("Dein Archiv ist leer", systemImage: "eye",
-                                           description: Text("Titel, die du bei Vorschlägen oder Entdecken mit „Schon gesehen“ markierst, landen hier."))
-                case .partner:
+                                           description: Text("In einer Liste nach rechts wischen oder im Eintrag „Als gesehen markieren“ wählen."))
+                case (.seen, .mine):
+                    ContentUnavailableView("Noch nichts als gesehen markiert", systemImage: "eye",
+                                           description: Text("Titel, die du mit „Schon gesehen“ markierst, landen hier und lassen sich bewerten."))
+                case (.seen, .partner):
                     ContentUnavailableView("Archiv von \(partner) ist leer", systemImage: "eye",
                                            description: Text("Hier erscheint, was \(partner) schon gesehen hat."))
+                case (.rejected, .partner):
+                    ContentUnavailableView("Nichts abgelehnt", systemImage: "hand.thumbsdown",
+                                           description: Text("Hier erscheint, was \(partner) abgelehnt hat."))
+                case (.rejected, _):
+                    ContentUnavailableView("Nichts abgelehnt", systemImage: "hand.thumbsdown",
+                                           description: Text("Titel, bei denen du „Eher nicht“ wählst, landen hier. Die Entscheidung lässt sich jederzeit ändern."))
                 }
             }
         }
@@ -204,7 +332,7 @@ private struct WatchedRow: View {
         HStack(alignment: .top, spacing: 12) {
             PosterView(url: title.posterLink, width: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title.displayName).font(.headline)
+                Text(title.displayName).font(.headline).fontDesign(.serif)
                 if let date = title.watchedAt {
                     Text("Gesehen am \(date.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption).foregroundStyle(.secondary)
@@ -212,7 +340,7 @@ private struct WatchedRow: View {
                 ForEach(title.voteList.sorted { ($0.memberID == me ? 0 : 1) < ($1.memberID == me ? 0 : 1) }) { vote in
                     HStack {
                         Text(vote.memberName ?? "?").font(.caption)
-                        StarRating(value: vote.stars).font(.caption2)
+                        VoteStars(vote: vote).font(.caption2)
                     }
                 }
             }
@@ -220,14 +348,14 @@ private struct WatchedRow: View {
     }
 }
 
-enum WatchedScope: Hashable {
-    case together, mine, partner
-}
-
-/// Zeile im persönlichen Archiv „Schon gesehen“.
+/// Zeile im persönlichen Archiv („Gesehen“ oder „Abgelehnt“).
 private struct ArchiveRow: View {
     @ObservedObject var title: WatchTitle
     let member: String
+    let editable: Bool
+    let showRating: Bool
+
+    @EnvironmentObject private var identity: Identity
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -238,14 +366,29 @@ private struct ArchiveRow: View {
                     Text(title.metaLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let vote = title.vote(of: member) {
-                    HStack {
-                        StarRating(value: vote.stars).font(.caption2)
-                        if let date = vote.updatedAt {
-                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
+                    VoteLine(vote: vote, showRating: showRating, onChange: editable ? { stars in
+                        PersistenceController.shared.setStars(stars, on: title, by: identity)
+                    } : nil)
                 }
+            }
+        }
+    }
+}
+
+/// Sterne und Datum einer Stimme; beobachtet die Stimme selbst, damit Änderungen sofort sichtbar sind.
+private struct VoteLine: View {
+    @ObservedObject var vote: Vote
+    let showRating: Bool
+    let onChange: ((Int16) -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if showRating {
+                StarRating(value: vote.stars, onChange: onChange).font(.caption)
+            }
+            if let date = (showRating ? vote.ratedAt : nil) ?? vote.updatedAt {
+                Text(date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
     }

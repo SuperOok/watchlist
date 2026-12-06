@@ -1,14 +1,21 @@
 import SwiftUI
 
 /// Match-Symbol: eine Popcorntüte, in die zwei Hände gleichzeitig hineingreifen.
-/// Die Animation dauert etwa eine Sekunde (Hände greifen hinein, Popcorn hüpft).
+/// Die Animation dauert etwa zwei Sekunden (Hände greifen hinein, Popcorn hüpft).
+/// Mit `animated: false` wird direkt das Endbild gezeigt (z. B. für das App-Icon).
 struct PopcornMatchIcon: View {
     var size: CGFloat = 46
     var animated = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var reach = false
+    @State private var reach: Bool
     @State private var hop = false
+
+    init(size: CGFloat = 46, animated: Bool = true) {
+        self.size = size
+        self.animated = animated
+        _reach = State(initialValue: !animated)
+    }
 
     private let popcorn = Color(red: 1.0, green: 0.95, blue: 0.80)
     private let popcornEdge = Color(red: 0.86, green: 0.74, blue: 0.48)
@@ -36,9 +43,9 @@ struct PopcornMatchIcon: View {
             reach = true
             return
         }
-        withAnimation(.easeOut(duration: 0.55)) { reach = true }
-        withAnimation(.easeOut(duration: 0.18).delay(0.55)) { hop = true }
-        withAnimation(.easeIn(duration: 0.25).delay(0.75)) { hop = false }
+        withAnimation(.easeOut(duration: 1.1)) { reach = true }
+        withAnimation(.easeOut(duration: 0.36).delay(1.1)) { hop = true }
+        withAnimation(.easeIn(duration: 0.5).delay(1.5)) { hop = false }
     }
 
     private func hand(color: Color, leading: Bool) -> some View {

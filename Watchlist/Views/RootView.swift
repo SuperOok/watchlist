@@ -15,22 +15,20 @@ struct RootView: View {
 
     var body: some View {
         if !identity.isReady {
-            ProgressView("Verbinde mit iCloud …")
+            FilmReelLoading(text: "Verbinde mit iCloud …")
         } else if identity.displayName.isEmpty {
             OnboardingView()
         } else {
             TabView {
-                FeedView()
-                    .tabItem { Label("Vorschläge", systemImage: "tray.full") }
-                    .badge(feedCount)
                 DiscoverView()
                     .tabItem { Label("Entdecken", systemImage: "safari") }
+                    .badge(feedCount)
                 TitleListView(kind: .shared)
-                    .tabItem { Label("Gemeinsam", systemImage: "person.2") }
+                    .tabItem { Label("Gemeinsam", systemImage: "heart") }
                 TitleListView(kind: .personal)
                     .tabItem { Label("Einzeln", systemImage: "person") }
-                TitleListView(kind: .watched)
-                    .tabItem { Label("Gesehen", systemImage: "checkmark.circle") }
+                TitleListView(kind: .archive)
+                    .tabItem { Label("Archiv", systemImage: "archivebox") }
             }
         }
     }
@@ -43,10 +41,10 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            Image(systemName: "film.stack")
+            PopcornMatchIcon(size: 120)
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
-            Text("Eure Watchlist").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
+            Text("WatchlistMatch").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
             Text("Titel sammeln, gegenseitig vorschlagen und bei einem Match gemeinsam schauen.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

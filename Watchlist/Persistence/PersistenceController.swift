@@ -119,14 +119,32 @@ final class PersistenceController {
         }
     }
 
-    /// Als Besitzer:in müssen neue Objekte explizit in die bestehende Freigabe aufgenommen werden.
+    /// Core Data legt neue Objekte, die mit dem geteilten Haushalt verknüpft sind, beim Export
+    /// selbst in die Freigabe-Zone. Früher wurde hier sofort `share(_:to:)` aufgerufen – auf dem
+    /// Main Thread blockierte das gelegentlich die ganze App, während ein Upload lief.
+    /// Jetzt wird nur nach einer Weile abseits des Main Threads geprüft und bei Bedarf nachgeholfen.
     private func addToShareIfNeeded(_ objects: [NSManagedObject], household: Household?) {
-        guard let household, !isInSharedStore(household), let share = existingShare(for: household) else { return }
-        Task {
+        guard let household, !isInSharedStore(household), !household.objectID.isTemporaryID else { return }
+        let ids = objects.map(\.objectID).filter { !$0.isTemporaryID }
+        let householdID = household.objectID
+        let container = self.container
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(30))
+            let notInShare = ids.filter { id in
+                // Ohne Record-ID ist das Objekt noch nicht exportiert (z. B. offline) – dann nicht eingreifen.
+                guard let zone = container.recordID(for: id)?.zoneID.zoneName else { return false }
+                return !zone.hasPrefix("com.apple.coredata.cloudkit.share.")
+            }
+            guard !notInShare.isEmpty,
+                  let share = (try? container.fetchShares(matching: [householdID]))?[householdID]
+            else { return }
+            let context = container.newBackgroundContext()
+            let objects = notInShare.compactMap { try? context.existingObject(with: $0) }
             do {
                 _ = try await container.share(objects, to: share)
+                appLog.info("\(objects.count) Objekte nachträglich in die Freigabe aufgenommen")
             } catch {
-                appLog.error("Objekte konnten nicht zur Freigabe hinzugefügt werden: \(error.localizedDescription)")
+                appLog.error("Nachträgliches Teilen fehlgeschlagen: \(error.localizedDescription)")
             }
         }
     }
@@ -178,26 +196,14 @@ final class PersistenceController {
 
     enum AddOutcome { case added, matched, alreadyListed }
 
-    /// Daumen hoch aus Entdecken/Teilen: Hat die andere Person den Titel schon
-    /// vorgeschlagen, entsteht direkt ein Match; sonst wird er neu vorgeschlagen.
+    /// Daumen hoch aus Entdecken/Teilen: Gibt es den Titel schon und will die andere
+    /// Person ihn sehen, entsteht direkt ein Match; sonst wird er neu vorgeschlagen.
     @discardableResult
     func addOrMatch(_ draft: TitleDraft, by identity: Identity) -> (AddOutcome, WatchTitle) {
         if let existing = existingTitle(tmdbID: draft.tmdbID, type: draft.mediaType) ?? existingTitle(named: draft) {
-            if existing.isArchiveOnly {
-                // Bisher nur als „schon gesehen“ abgelegt → wird jetzt ein Vorschlag dieser Person.
-                if existing.addedByID != identity.memberID {
-                    existing.addedByID = identity.memberID
-                    existing.addedByName = identity.displayName
-                    existing.addedAt = .now
-                }
-                setDecision(.yes, on: existing, by: identity)
-                return (.added, existing)
-            }
-            if existing.addedByID != identity.memberID, !existing.isMatched {
-                setDecision(.yes, on: existing, by: identity)
-                return (.matched, existing)
-            }
-            return (.alreadyListed, existing)
+            if existing.decision(of: identity.memberID) == .yes { return (.alreadyListed, existing) }
+            setDecision(.yes, on: existing, by: identity)
+            return (existing.isMatched ? .matched : .added, existing)
         }
         return (.added, addTitle(draft, by: identity))
     }
@@ -206,22 +212,28 @@ final class PersistenceController {
     /// oder nur fürs eigene Archiv anlegen (wird nicht vorgeschlagen).
     @discardableResult
     func markSeen(_ draft: TitleDraft, by identity: Identity) -> WatchTitle {
+        archive(draft, decision: .seen, by: identity)
+    }
+
+    /// „Schon gesehen“ oder „Eher nicht“ für einen Titel, der noch nicht in euren Listen steht:
+    /// landet im eigenen Archiv und wird der anderen Person nicht vorgeschlagen.
+    @discardableResult
+    func archive(_ draft: TitleDraft, decision: Decision, by identity: Identity) -> WatchTitle {
         if let existing = existingTitle(tmdbID: draft.tmdbID, type: draft.mediaType) ?? existingTitle(named: draft) {
-            setDecision(.seen, on: existing, by: identity)
+            setDecision(decision, on: existing, by: identity)
             return existing
         }
-        return addTitle(draft, by: identity, decision: .seen)
+        return addTitle(draft, by: identity, decision: decision)
     }
 
     /// Haben beide denselben Titel unabhängig (vor dem Sync) hinzugefügt, entstehen
-    /// zwei Einträge. Zusammengeführt wird deterministisch auf den älteren; das gilt
-    /// als beidseitiger Daumen hoch.
+    /// zwei Einträge. Zusammengeführt wird deterministisch auf den älteren; die
+    /// Stimmen beider bleiben erhalten (zwei Mal „will ich sehen“ = Match).
     func mergeDuplicateTitles() {
         let req = WatchTitle.fetchRequest()
         req.predicate = NSPredicate(format: "tmdbID > 0")
         let all = (try? viewContext.fetch(req)) ?? []
         let groups = Dictionary(grouping: all) { $0.tmdbKeyValue ?? "" }
-        var newVotes: [(Vote, Household?)] = []
 
         for (_, group) in groups where group.count > 1 {
             let sorted = group.sorted {
@@ -229,29 +241,25 @@ final class PersistenceController {
             }
             let keep = sorted[0]
             for dup in sorted.dropFirst() {
-                if let other = dup.addedByID, other != keep.addedByID {
-                    let decision = dup.adderVote?.decision ?? Decision.yes.rawValue
-                    if let v = keep.vote(of: other) {
-                        v.decision = decision
+                for vote in dup.voteList {
+                    guard let member = vote.memberID else { continue }
+                    if let existing = keep.vote(of: member) {
+                        if existing.decisionValue == .undecided { existing.decision = vote.decision }
+                        if existing.stars == 0, vote.stars > 0 {
+                            existing.stars = vote.stars
+                            existing.ratedAt = vote.ratedAt
+                        }
                     } else {
-                        let v = Vote(context: viewContext)
-                        place(v, nextTo: keep)
-                        v.id = UUID()
-                        v.memberID = other
-                        v.memberName = dup.addedByName
-                        v.decision = decision
-                        v.updatedAt = .now
-                        v.title = keep
-                        newVotes.append((v, keep.household))
+                        vote.title = keep
                     }
-                    // Der ältere Eintrag war nur archiviert, der andere ein Vorschlag → Vorschlag übernehmen.
-                    if keep.isArchiveOnly, decision == Decision.yes.rawValue {
-                        keep.addedByID = other
-                        keep.addedByName = dup.addedByName
-                    }
+                }
+                if dup.watched, !keep.watched {
+                    keep.watched = true
+                    keep.watchedAt = dup.watchedAt
                 }
                 viewContext.delete(dup)
             }
+            keep.updateProposer()
         }
 
         // Doppelte Stimmen derselben Person (gleichzeitig auf zwei Geräten angelegt) bereinigen.
@@ -264,12 +272,7 @@ final class PersistenceController {
             }
         }
 
-        if viewContext.hasChanges {
-            save()
-            for (vote, household) in newVotes where !vote.isDeleted {
-                addToShareIfNeeded([vote], household: household)
-            }
-        }
+        if viewContext.hasChanges { save() }
     }
 
     func update(_ title: WatchTitle, with draft: TitleDraft) {
@@ -277,12 +280,19 @@ final class PersistenceController {
         save()
     }
 
+    /// Entscheidung jederzeit änderbar. Als vorschlagende Person gilt, wer als Erste:r
+    /// „will ich sehen“ gesagt hat.
     func setDecision(_ decision: Decision, on title: WatchTitle, by identity: Identity) {
         withVote(on: title, by: identity) { $0.decision = decision.rawValue }
+        title.updateProposer(preferring: decision == .yes ? identity.memberID : nil, name: identity.displayName)
+        save()
     }
 
     func setStars(_ stars: Int16, on title: WatchTitle, by identity: Identity) {
-        withVote(on: title, by: identity) { $0.stars = stars }
+        withVote(on: title, by: identity) {
+            $0.stars = stars
+            $0.ratedAt = stars > 0 ? .now : nil
+        }
     }
 
     private func withVote(on title: WatchTitle, by identity: Identity, change: (Vote) -> Void) {

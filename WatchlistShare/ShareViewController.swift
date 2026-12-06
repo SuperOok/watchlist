@@ -114,7 +114,7 @@ struct ShareView: View {
                             .font(.system(size: 44))
                             .foregroundStyle(.tint)
                         Text("„\(saved)“ gemerkt").font(.headline)
-                        Text("Wird beim nächsten Öffnen der Watchlist vorgeschlagen.")
+                        Text("Wird beim nächsten Öffnen von WatchlistMatch übernommen.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -124,7 +124,7 @@ struct ShareView: View {
                     form
                 }
             }
-            .navigationTitle("Zur Watchlist")
+            .navigationTitle("Zu WatchlistMatch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -150,7 +150,7 @@ struct ShareView: View {
             if model.service.hasTMDB {
                 Section("Treffer") {
                     if model.searching {
-                        ProgressView()
+                        FilmReelSpinner(size: 22)
                     }
                     ForEach(model.results.prefix(8)) { result in
                         Button { model.pick(result) } label: {

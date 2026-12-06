@@ -1,4 +1,4 @@
-# Watchlist
+# WatchlistMatch
 
 iPhone-App (SwiftUI, iOS 17+) für eine gemeinsame Streaming-Watchlist zweier Personen.
 
@@ -6,13 +6,14 @@ iPhone-App (SwiftUI, iOS 17+) für eine gemeinsame Streaming-Watchlist zweier Pe
 
 | Bereich | Inhalt |
 |---|---|
-| **Vorschläge** | Neue Titel der anderen Person. Daumen hoch = „will ich auch sehen“ → Match, der Titel wandert in **Gemeinsam**. Daumen runter = bleibt auf der Einzelliste der vorschlagenden Person. |
-| **Entdecken** | Aktuell im Abo verfügbare Filme/Serien der eigenen Dienste (TMDB Discover, Region DE), sortiert nach Beliebtheit, Erscheinungsdatum oder Bewertung. Daumen hoch schlägt den Titel vor; hat die andere Person ihn schon vorgeschlagen, ist es sofort ein Match. |
-| **Gemeinsam** | Titel, die beide sehen wollen. |
-| **Einzeln** | Eigene bzw. fremde Titel ohne Match (Umschalter oben). |
-| **Gesehen** | Gesehene Titel mit Sternebewertung pro Person. |
+| **Entdecken** | Zwei Bereiche: **Von Partner:in** (offene Vorschläge der anderen Person, Anzahl als Badge am Tab) und **Streaming** (aktuell im Abo verfügbare Titel der eigenen Dienste via TMDB, Region DE). Filter: Alle/Filme/Serien und Genre; bei Streaming zusätzlich Sortierung. Pro Titel: „Will ich sehen“, „Eher nicht“, „Schon gesehen“. |
+| **Gemeinsam** | Titel, die beide sehen wollen (Match). |
+| **Einzeln** | Titel, die nur eine Person sehen will (Umschalter oben). |
+| **Archiv** | „Gesehen“ (Zusammen / Ich / Partner:in) mit Sternebewertung und „Abgelehnt“; sortierbar nach Datum, Bewertung, Bewertungsdatum oder alphabetisch. |
 
-Ein Match wird mit einer kurzen Animation angezeigt: zwei Hände greifen gleichzeitig in eine Popcorntüte.
+Jede Person hat pro Titel eine Entscheidung, die im Eintrag oder per Wischgeste jederzeit geändert werden kann. Ein Match entsteht, sobald beide „Will ich sehen“ gewählt haben.
+
+Ein Match wird mit einer Animation angezeigt (sie ist auch das App-Icon, siehe `tools/`): zwei Hände greifen gleichzeitig in eine Popcorntüte.
 
 **Teilen aus Streaming-Apps:** Über „Teilen → Watchlist“ (Netflix, Disney+, Apple TV, Prime Video, Safari) erkennt die Share Extension Titel und Dienst aus Link bzw. Text, sucht den Treffer bei TMDB und merkt ihn vor. Die App übernimmt gemerkte Titel beim nächsten Öffnen.
 

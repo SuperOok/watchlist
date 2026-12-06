@@ -69,6 +69,7 @@ struct MetadataService {
         d.genres = (j["genres"] as? [[String: Any]] ?? [])
             .compactMap { $0["name"] as? String }
             .joined(separator: ", ")
+        d.countries = Self.countries(from: j).joined(separator: ", ")
 
         if type == .movie {
             d.runtimeMinutes = j["runtime"] as? Int ?? 0
@@ -128,7 +129,17 @@ struct MetadataService {
     }
 
     /// Aktuell im Abo (oder kostenlos) verfügbare Titel der gewählten Anbieter.
-    func discover(type: MediaType, providerIDs: [Int], sort: DiscoverSort, page: Int) async throws -> (results: [SearchResult], totalPages: Int) {
+    /// Genres auf Deutsch, Name → TMDB-ID.
+    func genres(type: MediaType) async throws -> [String: Int] {
+        let json = try await tmdb("/genre/\(type.tmdbPath)/list", [])
+        var map: [String: Int] = [:]
+        for g in json["genres"] as? [[String: Any]] ?? [] {
+            if let id = g["id"] as? Int, let name = g["name"] as? String { map[name] = id }
+        }
+        return map
+    }
+
+    func discover(type: MediaType, providerIDs: [Int], sort: DiscoverSort, page: Int, excludedGenreIDs: [Int] = []) async throws -> (results: [SearchResult], totalPages: Int) {
         let today = ISO8601DateFormatter.string(from: .now, timeZone: .current, formatOptions: [.withFullDate])
         let dateField = type == .movie ? "primary_release_date" : "first_air_date"
         var items = [
@@ -138,6 +149,10 @@ struct MetadataService {
             URLQueryItem(name: "include_adult", value: "false"),
             URLQueryItem(name: "page", value: String(page)),
         ]
+        if !excludedGenreIDs.isEmpty {
+            // Komma = alle aufgeführten Genres ausschließen.
+            items.append(URLQueryItem(name: "without_genres", value: excludedGenreIDs.map(String.init).joined(separator: ",")))
+        }
         switch sort {
         case .popular:
             items.append(URLQueryItem(name: "sort_by", value: "popularity.desc"))
@@ -151,6 +166,20 @@ struct MetadataService {
         }
         let json = try await tmdb("/discover/\(type.tmdbPath)", items)
         return (Self.parseResults(json, fixedType: type), json["total_pages"] as? Int ?? 1)
+    }
+
+    /// Produktionsländer aus einer TMDB-Detailantwort; bei Serien ersatzweise das Herkunftsland.
+    static func countries(from j: [String: Any]) -> [String] {
+        var codes = (j["production_countries"] as? [[String: Any]] ?? []).compactMap { $0["iso_3166_1"] as? String }
+        if codes.isEmpty { codes = j["origin_country"] as? [String] ?? [] }
+        var seen = Set<String>()
+        return codes.filter { seen.insert($0).inserted }.map(Formatting.countryName(code:))
+    }
+
+    /// Nur die Produktionsländer (ohne OMDb), z. B. zum Nachtragen bei gespeicherten Titeln.
+    func countries(tmdbID: Int, type: MediaType) async throws -> [String] {
+        let j = try await tmdb("/\(type.tmdbPath)/\(tmdbID)", [])
+        return Self.countries(from: j)
     }
 
     private static func parseResults(_ json: [String: Any], fixedType: MediaType?) -> [SearchResult] {
@@ -220,6 +249,7 @@ struct MetadataService {
         if d.name.isEmpty, let t = value("Title") { d.name = t }
         if d.year.isEmpty, let y = value("Year") { d.year = String(y.prefix(4)) }
         if d.genres.isEmpty, let g = value("Genre") { d.genres = g }
+        if d.countries.isEmpty, let c = value("Country") { d.countries = c }
         if d.summary.isEmpty, let p = value("Plot") { d.summary = p }
         if d.posterURL.isEmpty, let p = value("Poster") { d.posterURL = p }
         if d.runtimeMinutes == 0, let r = value("Runtime"),
@@ -232,6 +262,8 @@ struct MetadataService {
     // MARK: - HTTP
 
     private func fetchJSON(_ request: URLRequest) async throws -> [String: Any] {
+        var request = request
+        request.timeoutInterval = 15 // statt 60 s Standard: langsames Netz soll nicht blockieren
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw Failure.http(http.statusCode)

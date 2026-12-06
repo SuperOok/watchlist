@@ -41,7 +41,10 @@ struct AddTitleView: View {
                 }
             }
             .overlay {
-                if searching || loadingDetails { ProgressView() }
+                if searching || loadingDetails {
+                    FilmReelLoading(text: loadingDetails ? "Lade Details …" : "Suche …")
+                        .background(.background.opacity(0.6))
+                }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: service.hasTMDB ? "Film oder Serie suchen" : "Titel")
@@ -151,6 +154,7 @@ struct TitleFormView: View {
 
             Section("Details") {
                 TextField("Genres, kommagetrennt", text: $draft.genres)
+                TextField("Produktionsland, kommagetrennt", text: $draft.countries)
                 Stepper(value: $draft.runtimeMinutes, in: 0...600, step: 5) {
                     LabeledContent(draft.mediaType == .series ? "Länge pro Folge" : "Länge",
                                    value: draft.runtimeMinutes > 0 ? "\(draft.runtimeMinutes) min" : "–")
@@ -178,7 +182,7 @@ struct TitleFormView: View {
                     Button {
                         Task { await enrich() }
                     } label: {
-                        if enriching { ProgressView() } else {
+                        if enriching { FilmReelSpinner(size: 22) } else {
                             Label("Bewertungen & Infos von OMDb holen", systemImage: "wand.and.stars")
                         }
                     }

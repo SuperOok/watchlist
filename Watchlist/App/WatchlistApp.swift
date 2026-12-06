@@ -24,6 +24,7 @@ struct WatchlistApp: App {
                     persistence.consolidateIntoSharedHousehold()
                     persistence.mergeDuplicateTitles()
                     await ShareImporter.importPending(identity: identity)
+                    await CountryBackfill.run()
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-seedDemo") {
                         DemoData.seed(identity: identity)

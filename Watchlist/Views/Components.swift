@@ -36,7 +36,9 @@ struct ProviderBadge: View {
 /// Anzeigedaten einer Karte – aus einem gespeicherten Titel oder einem TMDB-Entwurf.
 struct CardInfo {
     var name: String
+    /// Jahr · Land · Art (ohne Genres – die stehen in einer eigenen Zeile).
     var metaLine: String
+    var genres: [String]
     var imdbRating: String
     var rtRating: String
     var runtimeText: String?
@@ -48,7 +50,8 @@ struct CardInfo {
 
     init(title t: WatchTitle) {
         name = t.displayName
-        metaLine = t.metaLine
+        metaLine = Formatting.metaLine(year: t.year, countries: t.countryList, kind: t.kind, genres: [])
+        genres = t.genreList
         imdbRating = t.imdbRating ?? ""
         rtRating = t.rtRating ?? ""
         runtimeText = t.runtimeText
@@ -61,7 +64,8 @@ struct CardInfo {
 
     init(draft d: TitleDraft) {
         name = d.name
-        metaLine = Formatting.metaLine(year: d.year, kind: d.mediaType, genres: splitList(d.genres))
+        metaLine = Formatting.metaLine(year: d.year, countries: splitList(d.countries), kind: d.mediaType, genres: [])
+        genres = splitList(d.genres)
         imdbRating = d.imdbRating
         rtRating = d.rtRating
         runtimeText = Formatting.runtime(minutes: d.runtimeMinutes, seasons: d.seasons, kind: d.mediaType)
@@ -92,12 +96,23 @@ struct RatingsLine: View {
     }
 
     var body: some View {
-        FlowLayout(spacing: 12) {
+        // Alles in einer Zeile; wird es zu breit, fällt erst die Staffelzahl, dann die Laufzeit weg.
+        ViewThatFits(in: .horizontal) {
+            line(runtime: runtime)
+            line(runtime: runtime?.components(separatedBy: " · ").first)
+            line(runtime: nil)
+        }
+        .font(.caption)
+    }
+
+    private func line(runtime: String?) -> some View {
+        HStack(spacing: 12) {
             if !imdb.isEmpty { Metric(label: "IMDb", value: imdb) }
             if !rt.isEmpty { Metric(label: "RT", value: rt) }
             if let runtime { Text(runtime).foregroundStyle(.secondary) }
         }
-        .font(.caption)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private struct Metric: View {
@@ -118,14 +133,13 @@ struct RatingsLine: View {
 }
 
 /// Große Karte für Vorschläge und Entdecken.
-struct InfoCard<Footer: View>: View {
+struct InfoCard: View {
     let info: CardInfo
-    @ViewBuilder var footer: Footer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 16) {
-                PosterView(url: info.posterURL, width: 112)
+                PosterView(url: info.posterURL, width: 104)
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(info.name)
@@ -138,50 +152,80 @@ struct InfoCard<Footer: View>: View {
                             .foregroundStyle(.secondary)
                     }
                     RatingsLine(info: info)
-                    FlowLayout {
-                        ForEach(info.providers, id: \.self) { ProviderBadge(name: $0) }
+                    if !info.genres.isEmpty {
+                        Text(info.genres.joined(separator: ", "))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
             }
 
             if !info.summary.isEmpty {
+                // Vorrang beim Platz: so viel Zusammenfassung wie in die Karte passt.
                 Text(info.summary)
                     .font(.callout)
                     .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(8)
-            }
-
-            if let link = info.trailerURL {
-                Link(destination: link) {
-                    Label(info.hasDirectTrailer ? "Trailer ansehen" : "Trailer suchen", systemImage: "play.circle")
-                }
-                .font(.callout.weight(.medium))
+                    .lineLimit(10)
+                    .layoutPriority(1)
             }
 
             Spacer(minLength: 0)
             Divider()
-            footer
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if let link = info.trailerURL {
+                    Link(destination: link) {
+                        Label(info.hasDirectTrailer ? "Trailer ansehen" : "Trailer suchen", systemImage: "play.circle")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .layoutPriority(1)
+                }
+                Spacer(minLength: 4)
+                ProviderBadges(providers: info.providers)
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            ZStack {
-                Color(.secondarySystemGroupedBackground)
-                // Dezent unterlegtes, stark weichgezeichnetes Poster
-                AsyncImage(url: info.posterURL) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill().blur(radius: 50).opacity(0.18)
+            // Die Farbfläche bestimmt die Größe; das weichgezeichnete Poster liegt als
+            // Overlay darauf und wird auf die Kartenform beschnitten.
+            Color(.secondarySystemGroupedBackground)
+                .overlay {
+                    AsyncImage(url: info.posterURL) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill().blur(radius: 50).opacity(0.18)
+                        }
                     }
                 }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
         )
+    }
+}
+
+/// Dienste rechts in der Fußzeile; passt nicht alles, werden die übrigen als „+n“ zusammengefasst.
+struct ProviderBadges: View {
+    let providers: [String]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach((0...max(0, providers.count - 1)).reversed(), id: \.self) { shownCount in
+                badges(showing: shownCount + 1)
+            }
+        }
+    }
+
+    private func badges(showing count: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(providers.prefix(count), id: \.self) { ProviderBadge(name: $0) }
+            if providers.count > count {
+                ProviderBadge(name: "+\(providers.count - count)")
+            }
+        }
+        .fixedSize()
     }
 }
 
@@ -239,12 +283,12 @@ struct MatchBanner: View {
     var body: some View {
         HStack(spacing: 12) {
             if kind == .match {
-                PopcornMatchIcon(size: 46)
+                PopcornMatchIcon(size: 72)
             } else {
                 Image(systemName: "eye.circle.fill")
-                    .font(.system(size: 36))
+                    .font(.system(size: 40))
                     .foregroundStyle(.tint)
-                    .frame(width: 46, height: 46)
+                    .frame(width: 52, height: 52)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(kind == .match ? "Match" : "Schon gesehen").font(.subheadline.weight(.semibold))
@@ -281,7 +325,7 @@ struct MatchBannerOverlay: ViewModifier {
                 .padding(.top, 4)
                 .transition(.opacity)
                 .task(id: event.id) {
-                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(event.kind == .match ? 8 : 4)) } catch { return }
                     withAnimation { match = nil }
                 }
             }
@@ -310,16 +354,31 @@ struct StarRating: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(1...5, id: \.self) { i in
-                Image(systemName: i <= value ? "star.fill" : "star")
-                    .foregroundStyle(.yellow)
-                    .onTapGesture {
-                        guard let onChange else { return }
+                if let onChange {
+                    // Eigene Buttons, damit Tippen in Listenzeilen nicht die Detailansicht öffnet.
+                    Button {
                         onChange(Int16(i) == value ? 0 : Int16(i))
+                    } label: {
+                        Image(systemName: i <= value ? "star.fill" : "star").foregroundStyle(.yellow)
                     }
+                    .buttonStyle(.borderless)
+                } else {
+                    Image(systemName: i <= value ? "star.fill" : "star").foregroundStyle(.yellow)
+                }
             }
         }
         .accessibilityElement()
         .accessibilityLabel("\(value) von 5 Sternen")
+    }
+}
+
+/// Sterne einer bestimmten Stimme; beobachtet die Stimme, damit Änderungen sofort sichtbar sind.
+struct VoteStars: View {
+    @ObservedObject var vote: Vote
+    var onChange: ((Int16) -> Void)?
+
+    var body: some View {
+        StarRating(value: vote.stars, onChange: onChange)
     }
 }
 

@@ -18,6 +18,7 @@ extension WatchTitle {
     var displayName: String { (name?.isEmpty == false ? name : nil) ?? "Ohne Titel" }
     var kind: MediaType { MediaType(rawValue: mediaType ?? "") ?? .movie }
     var genreList: [String] { splitList(genres) }
+    var countryList: [String] { splitList(countries) }
     var providerList: [String] { splitList(providers) }
     var voteList: [Vote] { (votes as? Set<Vote>).map(Array.init) ?? [] }
     var tmdbKeyValue: String? { tmdbID > 0 ? tmdbKey(kind, Int(tmdbID)) : nil }
@@ -26,25 +27,60 @@ extension WatchTitle {
         voteList.first { $0.memberID == memberID }
     }
 
-    /// Die Stimme der Person, die den Titel *nicht* hinzugefügt hat.
-    var partnerVote: Vote? {
-        voteList.first { $0.memberID != addedByID }
+    func decision(of memberID: String) -> Decision {
+        vote(of: memberID)?.decisionValue ?? .undecided
     }
 
-    /// Stimme der Person, die den Titel hinzugefügt hat.
+    /// Stimme der anderen Person (bei zwei Personen eindeutig).
+    func otherVote(than memberID: String) -> Vote? {
+        voteList.first { $0.memberID != memberID }
+    }
+
+    /// Stimme der Person, die den Titel vorgeschlagen hat.
     var adderVote: Vote? { addedByID.flatMap { vote(of: $0) } }
 
-    /// Nur als „schon gesehen“ abgelegt (z. B. aus Entdecken) – kein Vorschlag an die andere Person.
-    var isArchiveOnly: Bool { adderVote?.decisionValue == .seen }
+    /// Alle Personen, die den Titel sehen wollen.
+    var yesVoters: Set<String> {
+        Set(voteList.filter { $0.decisionValue == .yes }.compactMap(\.memberID))
+    }
 
     /// Beide wollen den Titel sehen → gemeinsame Watchlist.
-    var isMatched: Bool { !isArchiveOnly && partnerVote?.decisionValue == .yes }
+    var isMatched: Bool { yesVoters.count >= 2 }
 
-    func hasSeen(_ memberID: String) -> Bool { vote(of: memberID)?.decisionValue == .seen }
+    /// Niemand will den Titel (mehr) sehen – er liegt nur in Archiven.
+    var isArchiveOnly: Bool { yesVoters.isEmpty }
 
+    func hasSeen(_ memberID: String) -> Bool { decision(of: memberID) == .seen }
+    func hasRejected(_ memberID: String) -> Bool { decision(of: memberID) == .no }
+
+    /// Erscheint in den Vorschlägen: jemand anderes will ihn sehen, ich habe noch nicht entschieden.
     func needsDecision(by memberID: String) -> Bool {
-        !watched && !isArchiveOnly && addedByID != memberID
-            && (vote(of: memberID)?.decisionValue ?? .undecided) == .undecided
+        !watched && decision(of: memberID) == .undecided && yesVoters.contains { $0 != memberID }
+    }
+
+    /// Vorschlagende Person ist, wer „will ich sehen“ gesagt hat (bevorzugt die bisherige).
+    func updateProposer(preferring memberID: String? = nil, name: String? = nil) {
+        if adderVote?.decisionValue == .yes { return }
+        if let memberID, decision(of: memberID) == .yes {
+            addedByID = memberID
+            addedByName = name ?? vote(of: memberID)?.memberName
+            addedAt = .now
+        } else if let other = voteList.first(where: { $0.decisionValue == .yes }) {
+            addedByID = other.memberID
+            addedByName = other.memberName
+        }
+    }
+
+    /// Bewertung zum Sortieren: eigene bzw. Durchschnitt aller abgegebenen Sterne.
+    func rating(of memberID: String?) -> Double {
+        if let memberID { return Double(vote(of: memberID)?.stars ?? 0) }
+        let stars = voteList.map(\.stars).filter { $0 > 0 }
+        return stars.isEmpty ? 0 : Double(stars.reduce(0, +)) / Double(stars.count)
+    }
+
+    func ratedAt(of memberID: String?) -> Date? {
+        if let memberID { return vote(of: memberID)?.ratedAt }
+        return voteList.compactMap(\.ratedAt).max()
     }
 
     var posterLink: URL? { posterURL.flatMap(URL.init(string:)) }
@@ -60,24 +96,22 @@ extension WatchTitle {
         Formatting.runtime(minutes: Int(runtimeMinutes), seasons: Int(seasons), kind: kind)
     }
 
-    var metaLine: String { Formatting.metaLine(year: year, kind: kind, genres: genreList) }
+    var metaLine: String { Formatting.metaLine(year: year, countries: countryList, kind: kind, genres: genreList) }
 
     func statusText(me: String, partner: String) -> String? {
         if watched { return nil }
-        if isArchiveOnly { return "Schon gesehen" }
         if isMatched { return "Match" }
-        if addedByID == me {
-            switch partnerVote?.decisionValue ?? .undecided {
+        let other = otherVote(than: me)?.decisionValue ?? .undecided
+        switch decision(of: me) {
+        case .yes:
+            switch other {
             case .no: return "\(partner) möchte nicht"
             case .seen: return "\(partner) hat ihn schon gesehen"
             default: return "Wartet auf \(partner)"
             }
-        }
-        switch vote(of: me)?.decisionValue ?? .undecided {
-        case .undecided: return "Neuer Vorschlag"
-        case .no: return "Du möchtest nicht"
-        case .seen: return "Du hast ihn schon gesehen"
-        case .yes: return nil
+        case .no: return "Abgelehnt"
+        case .seen: return "Schon gesehen"
+        case .undecided: return other == .yes ? "Neuer Vorschlag" : nil
         }
     }
 }
@@ -101,6 +135,7 @@ extension TitleDraft {
         mediaType = t.kind
         year = t.year ?? ""
         genres = t.genres ?? ""
+        countries = t.countries ?? ""
         providers = t.providerList
         runtimeMinutes = Int(t.runtimeMinutes)
         seasons = Int(t.seasons)
@@ -118,6 +153,8 @@ extension TitleDraft {
         t.mediaType = mediaType.rawValue
         t.year = year
         t.genres = splitList(genres).joined(separator: ", ")
+        // Leerer Wert heißt „unbekannt“; nil bleibt für noch nicht abgefragte Titel reserviert.
+        if !countries.isEmpty || t.countries != nil { t.countries = splitList(countries).joined(separator: ", ") }
         t.providers = providers.joined(separator: ", ")
         t.runtimeMinutes = Int32(runtimeMinutes)
         t.seasons = Int16(seasons)

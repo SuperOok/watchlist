@@ -1,7 +1,10 @@
+import CoreData
 import SwiftUI
 
 struct TitleDetailView: View {
     @ObservedObject var title: WatchTitle
+    /// Stimmen ändern den Titel selbst nicht; dieser Fetch hält Entscheidung und Status aktuell.
+    @FetchRequest(sortDescriptors: []) private var votes: FetchedResults<Vote>
 
     @EnvironmentObject private var identity: Identity
     @Environment(\.dismiss) private var dismiss
@@ -14,6 +17,7 @@ struct TitleDetailView: View {
     private var me: String { identity.memberID }
 
     var body: some View {
+        let _ = votes.count
         List {
             Section {
                 HStack(alignment: .top, spacing: 16) {
@@ -30,6 +34,21 @@ struct TitleDetailView: View {
                 .listRowBackground(Color.clear)
             }
 
+            Section {
+                Picker("Meine Entscheidung", selection: decisionBinding) {
+                    Text("Will ich sehen").tag(Decision.yes)
+                    Text("Eher nicht").tag(Decision.no)
+                    Text("Gesehen").tag(Decision.seen)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } header: {
+                Text("Meine Entscheidung")
+            } footer: {
+                Text("Lässt sich jederzeit ändern. „Eher nicht“ legt den Titel im Archiv unter „Abgelehnt“ ab, „Gesehen“ unter „Gesehen“.")
+            }
+
             if let summary = title.summary, !summary.isEmpty {
                 Section("Worum geht's") { Text(summary) }
             }
@@ -37,6 +56,10 @@ struct TitleDetailView: View {
             Section("Infos") {
                 if !title.genreList.isEmpty {
                     LabeledContent("Genre", value: title.genreList.joined(separator: ", "))
+                }
+                if !title.countryList.isEmpty {
+                    LabeledContent(title.countryList.count == 1 ? "Produktionsland" : "Produktionsländer",
+                                   value: title.countryList.joined(separator: ", "))
                 }
                 if let runtime = title.runtimeText { LabeledContent("Länge", value: runtime) }
                 if let imdb = title.imdbRating, !imdb.isEmpty {
@@ -57,16 +80,11 @@ struct TitleDetailView: View {
             }
 
             Section("Status") {
-                if let status = title.statusText(me: me, partner: Partner.name(from: [title], me: me)) {
+                if let status = title.statusText(me: me, partner: partnerName) {
                     Text(status)
                 }
-                if title.addedByID != me, !title.watched {
-                    Picker("Meine Entscheidung", selection: decisionBinding) {
-                        Text("Offen").tag(Decision.undecided)
-                        Label("Will ich sehen", systemImage: "hand.thumbsup").tag(Decision.yes)
-                        Label("Eher nicht", systemImage: "hand.thumbsdown").tag(Decision.no)
-                        Label("Schon gesehen", systemImage: "eye").tag(Decision.seen)
-                    }
+                if let other = title.otherVote(than: me) {
+                    LabeledContent(other.memberName ?? partnerName, value: Self.label(for: other.decisionValue))
                 }
                 Button {
                     persistence.setWatched(!title.watched, on: title)
@@ -80,15 +98,21 @@ struct TitleDetailView: View {
                 HStack {
                     Text("Du")
                     Spacer()
-                    StarRating(value: title.vote(of: me)?.stars ?? 0) { stars in
-                        persistence.setStars(stars, on: title, by: identity)
+                    if let myVote = title.vote(of: me) {
+                        VoteStars(vote: myVote) { stars in
+                            persistence.setStars(stars, on: title, by: identity)
+                        }
+                    } else {
+                        StarRating(value: 0) { stars in
+                            persistence.setStars(stars, on: title, by: identity)
+                        }
                     }
                 }
                 ForEach(title.voteList.filter { $0.memberID != me }) { vote in
                     HStack {
                         Text(vote.memberName ?? "?")
                         Spacer()
-                        StarRating(value: vote.stars)
+                        VoteStars(vote: vote)
                     }
                 }
             }
@@ -97,7 +121,7 @@ struct TitleDetailView: View {
                 Button {
                     Task { await refresh() }
                 } label: {
-                    if refreshing { ProgressView() } else { Label("Infos aktualisieren", systemImage: "arrow.clockwise") }
+                    if refreshing { FilmReelSpinner(size: 22) } else { Label("Infos aktualisieren", systemImage: "arrow.clockwise") }
                 }
                 .disabled(refreshing || !(MetadataService.current.hasTMDB || MetadataService.current.hasOMDb))
                 Button("Löschen", role: .destructive) { confirmDelete = true }
@@ -125,6 +149,17 @@ struct TitleDetailView: View {
                 dismiss()
                 persistence.delete(title)
             }
+        }
+    }
+
+    private var partnerName: String { Partner.name(from: [title], me: me) }
+
+    private static func label(for decision: Decision) -> String {
+        switch decision {
+        case .undecided: return "noch offen"
+        case .yes: return "will ich sehen"
+        case .no: return "eher nicht"
+        case .seen: return "schon gesehen"
         }
     }
 

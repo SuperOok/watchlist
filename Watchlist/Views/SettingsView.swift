@@ -68,7 +68,7 @@ struct SettingsView: View {
                         Task { await presentSharing() }
                     } label: {
                         if presentingShare {
-                            ProgressView()
+                            FilmReelSpinner(size: 22)
                         } else {
                             Label(shareButtonTitle, systemImage: "person.2.badge.plus")
                         }

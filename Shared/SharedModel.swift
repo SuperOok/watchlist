@@ -61,17 +61,29 @@ enum Providers {
     }
 
     static func normalize(_ raw: String) -> String {
-        let n = raw.lowercased()
+        let n = raw.lowercased().trimmingCharacters(in: .whitespaces)
+        // Kanäle anderer Anbieter innerhalb von Apple TV oder Amazon („Paramount Plus Apple TV Channel“,
+        // „HBO Max Amazon Channel“) gehören zum Kanal selbst, nicht zur Plattform.
+        for suffix in [" apple tv channel", " apple tv channels", " amazon channel", " prime video channel"]
+        where n.hasSuffix(suffix) {
+            let base = normalize(String(raw.dropLast(suffix.count)))
+            // Kostenpflichtige Sender-Kanäle (z. B. „ZDF Herzkino Amazon Channel“) sind nicht die Mediathek.
+            return base == "ARD/ZDF Mediathek" ? raw : base
+        }
+        // Kauf- und Leih-Shops sind keine Abos.
+        if n.contains("store") { return raw }
         if n.contains("netflix") { return "Netflix" }
-        if n.contains("apple tv") { return "Apple TV+" }
+        if n == "apple tv" || n.hasPrefix("apple tv+") || n.hasPrefix("apple tv plus") { return "Apple TV+" }
         if n.contains("disney") { return "Disney+" }
-        if n.contains("amazon") || n.contains("prime video") { return "Prime Video" }
-        if n.hasPrefix("wow") || n.contains("sky") { return "WOW" }
-        if n.contains("joyn") { return "Joyn" }
-        if n.contains("rtl") { return "RTL+" }
-        if n.contains("paramount") { return "Paramount+" }
-        if n.contains("magenta") { return "MagentaTV" }
-        if n.contains("ard") || n.contains("zdf") { return "ARD/ZDF Mediathek" }
+        if n.contains("amazon prime") || n.hasPrefix("prime video") { return "Prime Video" }
+        if n == "wow" || n.hasPrefix("wow fiction") || n.hasPrefix("sky go") || n == "sky" { return "WOW" }
+        if n.hasPrefix("joyn") { return "Joyn" }
+        if n.hasPrefix("rtl+") || n.hasPrefix("rtl plus") || n == "rtl" { return "RTL+" }
+        if n.hasPrefix("paramount plus") || n.hasPrefix("paramount+") { return "Paramount+" }
+        if n.hasPrefix("magenta") { return "MagentaTV" }
+        // Kostenlose Mediatheken (nicht das kostenpflichtige „ARD Plus“).
+        if n == "ard" || n.hasPrefix("ard mediathek") || n == "zdf" || n.hasPrefix("zdf ")
+            || n.hasPrefix("zdfneo") || n.hasPrefix("zdf mediathek") { return "ARD/ZDF Mediathek" }
         return raw
     }
 
@@ -99,11 +111,19 @@ enum Formatting {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    static func metaLine(year: String?, kind: MediaType, genres: [String]) -> String {
-        [year, kind.label, genres.prefix(2).joined(separator: ", ")]
+    static func metaLine(year: String?, countries: [String] = [], kind: MediaType, genres: [String]) -> String {
+        [year, countries.prefix(2).joined(separator: "/"), kind.label, genres.prefix(2).joined(separator: ", ")]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+
+    /// Kurzer deutscher Ländername aus einem ISO-Code („US“ → „USA“, „DE“ → „Deutschland“).
+    static func countryName(code: String) -> String {
+        let short = ["US": "USA", "GB": "UK", "AE": "VAE", "KR": "Südkorea", "KP": "Nordkorea",
+                     "CZ": "Tschechien", "RU": "Russland", "NZ": "Neuseeland"]
+        if let name = short[code.uppercased()] { return name }
+        return Locale(identifier: "de_DE").localizedString(forRegionCode: code) ?? code
     }
 
     static func trailerSearchURL(name: String, year: String) -> URL? {
@@ -130,6 +150,8 @@ struct TitleDraft: Hashable {
     var mediaType: MediaType = .movie
     var year = ""
     var genres = ""
+    /// Produktionsländer, kommagetrennt (kurze deutsche Namen).
+    var countries = ""
     var providers: [String] = []
     var runtimeMinutes = 0
     var seasons = 0
