@@ -19,8 +19,9 @@ struct PopcornMatchIcon: View {
 
     private let popcorn = Color(red: 1.0, green: 0.95, blue: 0.80)
     private let popcornEdge = Color(red: 0.86, green: 0.74, blue: 0.48)
-    private let handA = Color(red: 0.94, green: 0.78, blue: 0.62)
-    private let handB = Color(red: 0.64, green: 0.45, blue: 0.32)
+    // Zwei helle Hauttöne, leicht unterschiedlich, damit die Hände unterscheidbar bleiben.
+    private let handA = Color(red: 0.98, green: 0.84, blue: 0.72)
+    private let handB = Color(red: 0.91, green: 0.72, blue: 0.58)
 
     var body: some View {
         let s = size

@@ -316,20 +316,85 @@ struct MatchBannerOverlay: ViewModifier {
     @Binding var match: MatchEvent?
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            if let event = match {
-                MatchBanner(name: event.name, kind: event.kind, undo: event.undo.map { undo in
-                    { undo(); withAnimation { match = nil } }
-                })
-                .padding(.horizontal)
-                .padding(.top, 4)
-                .transition(.opacity)
-                .task(id: event.id) {
-                    do { try await Task.sleep(for: .seconds(event.kind == .match ? 8 : 4)) } catch { return }
-                    withAnimation { match = nil }
+        content
+            // Match: groß und mittig über abgedunkelter Oberfläche.
+            .overlay {
+                if let event = match, event.kind == .match {
+                    ZStack {
+                        Color.black.opacity(0.35)
+                            .ignoresSafeArea()
+                            .onTapGesture { withAnimation { match = nil } }
+                        MatchCelebration(name: event.name, undo: undoAction(for: event))
+                            .padding(.horizontal, 32)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+                    .transition(.opacity)
+                    .task(id: event.id) { await dismiss(after: 8, event) }
                 }
             }
+            // „Schon gesehen“: dezente Leiste oben.
+            .overlay(alignment: .top) {
+                if let event = match, event.kind == .seen {
+                    MatchBanner(name: event.name, kind: event.kind, undo: undoAction(for: event))
+                        .padding(.horizontal)
+                        .padding(.top, 4)
+                        .transition(.opacity)
+                        .task(id: event.id) { await dismiss(after: 4, event) }
+                }
+            }
+    }
+
+    private func undoAction(for event: MatchEvent) -> (() -> Void)? {
+        event.undo.map { undo in { undo(); withAnimation { match = nil } } }
+    }
+
+    private func dismiss(after seconds: Double, _ event: MatchEvent) async {
+        do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+        if match?.id == event.id { withAnimation { match = nil } }
+    }
+}
+
+/// Match-Anzeige: Popcorn-Animation groß in der Mitte, darunter zentrierter Text,
+/// auf dem dunkelblauen Verlauf des App-Icons.
+struct MatchCelebration: View {
+    let name: String
+    var undo: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            PopcornMatchIcon(size: 170)
+                .padding(.bottom, 4)
+            Text("Match")
+                .font(.largeTitle.weight(.bold))
+                .fontDesign(.serif)
+            Text("„\(name)“ steht jetzt auf eurer gemeinsamen Liste.")
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.85))
+            if let undo {
+                Button("Rückgängig", action: undo)
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .padding(.top, 6)
+            }
         }
+        .foregroundStyle(.white)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 340)
+        .background(
+            LinearGradient(colors: [Color(red: 0.30, green: 0.40, blue: 0.56),
+                                    Color(red: 0.13, green: 0.18, blue: 0.29)],
+                           startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(.white.opacity(0.15), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+        .environment(\.colorScheme, .dark)
     }
 }
 
