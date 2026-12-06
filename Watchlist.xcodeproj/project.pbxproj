@@ -41,12 +41,25 @@
 		AA0000000000000000000004 /* WatchlistShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WatchlistShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000005 /* WatchlistShare-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "WatchlistShare-Info.plist"; sourceTree = "<group>"; };
 		AA0000000000000000000006 /* WatchlistShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WatchlistShare.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000007 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		AA0000000000000000000010 /* Watchlist */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Watchlist; sourceTree = "<group>"; };
-		AA0000000000000000000011 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
-		AA0000000000000000000012 /* WatchlistShare */ = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchlistShare; sourceTree = "<group>"; };
+		AA0000000000000000000010 /* Watchlist */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Watchlist;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000011 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000012 /* WatchlistShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WatchlistShare;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +86,7 @@
 				AA0000000000000000000010 /* Watchlist */,
 				AA0000000000000000000011 /* Shared */,
 				AA0000000000000000000012 /* WatchlistShare */,
+				AA0000000000000000000007 /* Config.xcconfig */,
 				AA0000000000000000000002 /* Info.plist */,
 				AA0000000000000000000003 /* Watchlist.entitlements */,
 				AA0000000000000000000005 /* WatchlistShare-Info.plist */,
@@ -266,6 +280,7 @@
 		};
 		AA0000000000000000000072 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000007 /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -296,6 +311,7 @@
 		};
 		AA0000000000000000000073 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000007 /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -326,6 +342,7 @@
 		};
 		AA0000000000000000000074 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000007 /* Config.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = WatchlistShare.entitlements;
@@ -352,6 +369,7 @@
 		};
 		AA0000000000000000000075 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000007 /* Config.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = WatchlistShare.entitlements;

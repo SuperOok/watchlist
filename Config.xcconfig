@@ -1,0 +1,5 @@
+// Gemeinsame Build-Einstellungen. API-Keys kommen optional aus Secrets.xcconfig
+// (nicht im Repo, siehe Secrets.example.xcconfig). Ohne Datei werden die Keys in der App eingegeben.
+TMDB_API_KEY =
+OMDB_API_KEY =
+#include? "Secrets.xcconfig"

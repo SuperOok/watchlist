@@ -6,6 +6,8 @@ enum Decision: Int16 {
     case undecided = 0
     case yes = 1
     case no = 2
+    /// Kennt die Person schon – landet in ihrem Archiv „Schon gesehen“.
+    case seen = 3
 }
 
 extension Vote {
@@ -29,11 +31,20 @@ extension WatchTitle {
         voteList.first { $0.memberID != addedByID }
     }
 
+    /// Stimme der Person, die den Titel hinzugefügt hat.
+    var adderVote: Vote? { addedByID.flatMap { vote(of: $0) } }
+
+    /// Nur als „schon gesehen“ abgelegt (z. B. aus Entdecken) – kein Vorschlag an die andere Person.
+    var isArchiveOnly: Bool { adderVote?.decisionValue == .seen }
+
     /// Beide wollen den Titel sehen → gemeinsame Watchlist.
-    var isMatched: Bool { partnerVote?.decisionValue == .yes }
+    var isMatched: Bool { !isArchiveOnly && partnerVote?.decisionValue == .yes }
+
+    func hasSeen(_ memberID: String) -> Bool { vote(of: memberID)?.decisionValue == .seen }
 
     func needsDecision(by memberID: String) -> Bool {
-        !watched && addedByID != memberID && (vote(of: memberID)?.decisionValue ?? .undecided) == .undecided
+        !watched && !isArchiveOnly && addedByID != memberID
+            && (vote(of: memberID)?.decisionValue ?? .undecided) == .undecided
     }
 
     var posterLink: URL? { posterURL.flatMap(URL.init(string:)) }
@@ -53,13 +64,19 @@ extension WatchTitle {
 
     func statusText(me: String, partner: String) -> String? {
         if watched { return nil }
+        if isArchiveOnly { return "Schon gesehen" }
         if isMatched { return "Match" }
         if addedByID == me {
-            return partnerVote?.decisionValue == .no ? "\(partner) möchte nicht" : "Wartet auf \(partner)"
+            switch partnerVote?.decisionValue ?? .undecided {
+            case .no: return "\(partner) möchte nicht"
+            case .seen: return "\(partner) hat ihn schon gesehen"
+            default: return "Wartet auf \(partner)"
+            }
         }
         switch vote(of: me)?.decisionValue ?? .undecided {
         case .undecided: return "Neuer Vorschlag"
         case .no: return "Du möchtest nicht"
+        case .seen: return "Du hast ihn schon gesehen"
         case .yes: return nil
         }
     }

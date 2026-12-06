@@ -190,8 +190,24 @@ struct ThumbsBar: View {
     var disabled = false
     let onNo: () -> Void
     let onYes: () -> Void
+    var onSeen: (() -> Void)?
 
     var body: some View {
+        VStack(spacing: 10) {
+            buttons
+            if let onSeen {
+                Button(action: onSeen) {
+                    Label("Schon gesehen", systemImage: "eye")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                .tint(.secondary)
+                .disabled(disabled)
+            }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 12) {
             Button(action: onNo) {
                 Label("Eher nicht", systemImage: "hand.thumbsdown")
@@ -217,14 +233,24 @@ struct ThumbsBar: View {
 /// Hinweis nach einem beidseitigen Daumen hoch, mit Popcorn-Animation und Rückgängig.
 struct MatchBanner: View {
     let name: String
+    var kind: MatchEvent.Kind = .match
     var undo: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
-            PopcornMatchIcon(size: 46)
+            if kind == .match {
+                PopcornMatchIcon(size: 46)
+            } else {
+                Image(systemName: "eye.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(.tint)
+                    .frame(width: 46, height: 46)
+            }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Match").font(.subheadline.weight(.semibold))
-                Text("„\(name)“ steht jetzt auf eurer gemeinsamen Liste.")
+                Text(kind == .match ? "Match" : "Schon gesehen").font(.subheadline.weight(.semibold))
+                Text(kind == .match
+                     ? "„\(name)“ steht jetzt auf eurer gemeinsamen Liste."
+                     : "„\(name)“ liegt jetzt in deinem Archiv unter „Gesehen“.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -248,7 +274,7 @@ struct MatchBannerOverlay: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             if let event = match {
-                MatchBanner(name: event.name, undo: event.undo.map { undo in
+                MatchBanner(name: event.name, kind: event.kind, undo: event.undo.map { undo in
                     { undo(); withAnimation { match = nil } }
                 })
                 .padding(.horizontal)
@@ -264,8 +290,10 @@ struct MatchBannerOverlay: ViewModifier {
 }
 
 struct MatchEvent: Identifiable {
+    enum Kind { case match, seen }
     let id = UUID()
     let name: String
+    var kind: Kind = .match
     var undo: (() -> Void)?
 }
 

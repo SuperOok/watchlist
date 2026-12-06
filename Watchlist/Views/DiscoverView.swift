@@ -105,7 +105,12 @@ struct DiscoverView: View {
     @State private var showSettings = false
     @State private var lastAdded: String?
 
-    private var existingKeys: Set<String> { Set(titles.compactMap(\.tmdbKeyValue)) }
+    /// Ausgeblendet wird alles, was schon in euren Listen steht – außer Titeln, die nur die
+    /// andere Person als „schon gesehen“ abgelegt hat (die kann man selbst noch vorschlagen).
+    private var existingKeys: Set<String> {
+        let me = identity.memberID
+        return Set(titles.filter { !($0.isArchiveOnly && $0.addedByID != me) }.compactMap(\.tmdbKeyValue))
+    }
     private var queue: [SearchResult] { model.visible(excluding: existingKeys) }
 
     var body: some View {
@@ -175,6 +180,8 @@ struct DiscoverView: View {
                     lastAdded = nil
                 }, onYes: {
                     Task { await thumbsUp(current) }
+                }, onSeen: {
+                    Task { await markSeen(current) }
                 })
             }
             .padding([.horizontal, .bottom])
@@ -213,6 +220,14 @@ struct DiscoverView: View {
                 .labelStyle(.titleAndIcon)
                 .font(.subheadline)
         }
+    }
+
+    private func markSeen(_ result: SearchResult) async {
+        busy = true
+        defer { busy = false }
+        let draft = await model.draft(for: result)
+        let title = PersistenceController.shared.markSeen(draft, by: identity)
+        lastAdded = "„\(title.displayName)“ als gesehen abgelegt"
     }
 
     private func thumbsUp(_ result: SearchResult) async {

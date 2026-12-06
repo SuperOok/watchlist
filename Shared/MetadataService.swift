@@ -10,11 +10,18 @@ struct MetadataService {
     var omdbKey: String
 
     static var current: MetadataService {
-        let d = AppGroup.defaults
-        return MetadataService(
-            tmdbKey: (d.string(forKey: tmdbKeyDefaultsKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-            omdbKey: (d.string(forKey: omdbKeyDefaultsKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        MetadataService(
+            tmdbKey: key(defaultsKey: tmdbKeyDefaultsKey, infoKey: "TMDBAPIKey"),
+            omdbKey: key(defaultsKey: omdbKeyDefaultsKey, infoKey: "OMDBAPIKey")
         )
+    }
+
+    /// In der App eingegebener Key hat Vorrang; sonst der beim Build eingebaute (Secrets.xcconfig).
+    private static func key(defaultsKey: String, infoKey: String) -> String {
+        let entered = (AppGroup.defaults.string(forKey: defaultsKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !entered.isEmpty { return entered }
+        let built = (Bundle.main.object(forInfoDictionaryKey: infoKey) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return built.hasPrefix("$(") ? "" : built
     }
 
     var hasTMDB: Bool { !tmdbKey.isEmpty }

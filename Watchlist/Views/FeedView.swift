@@ -37,7 +37,9 @@ struct FeedView: View {
                         .transition(.opacity)
                         .onTapGesture { detail = current }
 
-                        ThumbsBar(onNo: { decide(.no, on: current) }, onYes: { decide(.yes, on: current) })
+                        ThumbsBar(onNo: { decide(.no, on: current) },
+                                  onYes: { decide(.yes, on: current) },
+                                  onSeen: { decide(.seen, on: current) })
 
                         Text(queue.count == 1 ? "Ein Vorschlag offen" : "\(queue.count) Vorschläge offen")
                             .font(.footnote)
@@ -69,9 +71,9 @@ struct FeedView: View {
 
     private func decide(_ decision: Decision, on title: WatchTitle) {
         PersistenceController.shared.setDecision(decision, on: title, by: identity)
-        guard decision == .yes else { return }
+        guard decision == .yes || decision == .seen else { return }
         withAnimation(.easeOut) {
-            match = MatchEvent(name: title.displayName) {
+            match = MatchEvent(name: title.displayName, kind: decision == .yes ? .match : .seen) {
                 PersistenceController.shared.setDecision(.undecided, on: title, by: identity)
             }
         }

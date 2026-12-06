@@ -40,6 +40,7 @@ final class PersistenceController {
         sharedDesc.cloudKitContainerOptions = sharedOptions
 
         container.persistentStoreDescriptions = [privateDesc, sharedDesc]
+        _ = SyncMonitor.shared // vor dem Laden, damit Einrichtungsfehler erfasst werden
         container.loadPersistentStores { desc, error in
             if let error {
                 appLog.error("Store \(desc.url?.lastPathComponent ?? "?") konnte nicht geladen werden: \(error.localizedDescription)")
@@ -133,7 +134,7 @@ final class PersistenceController {
     // MARK: - Titel und Stimmen
 
     @discardableResult
-    func addTitle(_ draft: TitleDraft, by identity: Identity) -> WatchTitle {
+    func addTitle(_ draft: TitleDraft, by identity: Identity, decision: Decision = .yes) -> WatchTitle {
         let household = currentHousehold()
         let title = WatchTitle(context: viewContext)
         place(title, nextTo: household)
@@ -149,7 +150,7 @@ final class PersistenceController {
         vote.id = UUID()
         vote.memberID = identity.memberID
         vote.memberName = identity.displayName
-        vote.decision = Decision.yes.rawValue
+        vote.decision = decision.rawValue
         vote.updatedAt = .now
         vote.title = title
 
@@ -182,6 +183,16 @@ final class PersistenceController {
     @discardableResult
     func addOrMatch(_ draft: TitleDraft, by identity: Identity) -> (AddOutcome, WatchTitle) {
         if let existing = existingTitle(tmdbID: draft.tmdbID, type: draft.mediaType) ?? existingTitle(named: draft) {
+            if existing.isArchiveOnly {
+                // Bisher nur als „schon gesehen“ abgelegt → wird jetzt ein Vorschlag dieser Person.
+                if existing.addedByID != identity.memberID {
+                    existing.addedByID = identity.memberID
+                    existing.addedByName = identity.displayName
+                    existing.addedAt = .now
+                }
+                setDecision(.yes, on: existing, by: identity)
+                return (.added, existing)
+            }
             if existing.addedByID != identity.memberID, !existing.isMatched {
                 setDecision(.yes, on: existing, by: identity)
                 return (.matched, existing)
@@ -189,6 +200,17 @@ final class PersistenceController {
             return (.alreadyListed, existing)
         }
         return (.added, addTitle(draft, by: identity))
+    }
+
+    /// „Schon gesehen“ aus Entdecken oder Teilen: bestehenden Titel markieren
+    /// oder nur fürs eigene Archiv anlegen (wird nicht vorgeschlagen).
+    @discardableResult
+    func markSeen(_ draft: TitleDraft, by identity: Identity) -> WatchTitle {
+        if let existing = existingTitle(tmdbID: draft.tmdbID, type: draft.mediaType) ?? existingTitle(named: draft) {
+            setDecision(.seen, on: existing, by: identity)
+            return existing
+        }
+        return addTitle(draft, by: identity, decision: .seen)
     }
 
     /// Haben beide denselben Titel unabhängig (vor dem Sync) hinzugefügt, entstehen
@@ -208,18 +230,24 @@ final class PersistenceController {
             let keep = sorted[0]
             for dup in sorted.dropFirst() {
                 if let other = dup.addedByID, other != keep.addedByID {
+                    let decision = dup.adderVote?.decision ?? Decision.yes.rawValue
                     if let v = keep.vote(of: other) {
-                        v.decision = Decision.yes.rawValue
+                        v.decision = decision
                     } else {
                         let v = Vote(context: viewContext)
                         place(v, nextTo: keep)
                         v.id = UUID()
                         v.memberID = other
                         v.memberName = dup.addedByName
-                        v.decision = Decision.yes.rawValue
+                        v.decision = decision
                         v.updatedAt = .now
                         v.title = keep
                         newVotes.append((v, keep.household))
+                    }
+                    // Der ältere Eintrag war nur archiviert, der andere ein Vorschlag → Vorschlag übernehmen.
+                    if keep.isArchiveOnly, decision == Decision.yes.rawValue {
+                        keep.addedByID = other
+                        keep.addedByName = dup.addedByName
                     }
                 }
                 viewContext.delete(dup)
@@ -288,12 +316,40 @@ final class PersistenceController {
         save()
     }
 
+    /// Kleine Änderung am Haushalt, damit eine Übertragung zu iCloud ausgelöst wird.
+    func pingHousehold() {
+        currentHousehold().syncPing = .now
+        save()
+    }
+
     // MARK: - Teilen
+
+    enum SharingError: LocalizedError {
+        case notOnServer
+        var errorDescription: String? {
+            "Die Freigabe konnte noch nicht bei iCloud gespeichert werden. Bitte in einigen Minuten erneut versuchen."
+        }
+    }
+
+    /// Bestehende Freigabe (Besitzer:in oder Teilnehmer:in), z. B. zur Anzeige der Teilnehmenden.
+    func currentShare() -> CKShare? {
+        existingShare(for: currentHousehold())
+    }
 
     /// Liefert die bestehende Freigabe oder legt eine neue für den eigenen Haushalt an.
     func shareForPresentation() async throws -> CKShare {
+        if let message = SyncMonitor.shared.setupError {
+            throw NSError(domain: "Watchlist", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        }
         let household = currentHousehold()
-        if let share = existingShare(for: household) { return share }
+        if let share = existingShare(for: household) {
+            if share.url != nil { return share }
+            // Nur lokal angelegte Freigabe (z. B. nach einem iCloud-Fehler) erneut hochladen.
+            guard let store = household.objectID.persistentStore else { throw SharingError.notOnServer }
+            let saved = try await container.persistUpdatedShare(share, in: store)
+            guard saved.url != nil else { throw SharingError.notOnServer }
+            return saved
+        }
         guard let privateStore else { throw CocoaError(.persistentStoreOperation) }
 
         // Alle eigenen Titel an den Haushalt hängen, damit sie mitgeteilt werden.
@@ -305,7 +361,9 @@ final class PersistenceController {
 
         let (_, share, _) = try await container.share([household] + titles, to: nil)
         share[CKShare.SystemFieldKey.title] = "Unsere Watchlist" as CKRecordValue
-        return try await container.persistUpdatedShare(share, in: privateStore)
+        let saved = try await container.persistUpdatedShare(share, in: privateStore)
+        guard saved.url != nil else { throw SharingError.notOnServer }
+        return saved
     }
 
     func accept(_ metadata: CKShare.Metadata) async {
@@ -313,8 +371,10 @@ final class PersistenceController {
         do {
             _ = try await container.acceptShareInvitations(from: [metadata], into: sharedStore)
             appLog.info("Einladung angenommen")
+            SyncMonitor.shared.syncNow()
         } catch {
             appLog.error("Einladung konnte nicht angenommen werden: \(error.localizedDescription)")
+            SyncMonitor.shared.report(error)
         }
     }
 

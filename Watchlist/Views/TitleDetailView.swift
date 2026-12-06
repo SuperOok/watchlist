@@ -65,6 +65,7 @@ struct TitleDetailView: View {
                         Text("Offen").tag(Decision.undecided)
                         Label("Will ich sehen", systemImage: "hand.thumbsup").tag(Decision.yes)
                         Label("Eher nicht", systemImage: "hand.thumbsdown").tag(Decision.no)
+                        Label("Schon gesehen", systemImage: "eye").tag(Decision.seen)
                     }
                 }
                 Button {
