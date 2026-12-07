@@ -55,7 +55,8 @@ struct MetadataService {
     func details(tmdbID: Int, type: MediaType) async throws -> TitleDraft {
         let path = type == .movie ? "/movie/\(tmdbID)" : "/tv/\(tmdbID)"
         let j = try await tmdb(path, [
-            URLQueryItem(name: "append_to_response", value: "videos,external_ids,watch/providers"),
+            URLQueryItem(name: "append_to_response",
+                         value: "videos,external_ids,watch/providers,\(Self.creditsKey(type))"),
             URLQueryItem(name: "include_video_language", value: "de,en"),
         ])
 
@@ -70,6 +71,7 @@ struct MetadataService {
             .compactMap { $0["name"] as? String }
             .joined(separator: ", ")
         d.countries = Self.countries(from: j).joined(separator: ", ")
+        d.cast = Self.cast(from: j, type: type).joined(separator: ", ")
 
         if type == .movie {
             d.runtimeMinutes = j["runtime"] as? Int ?? 0
@@ -176,10 +178,36 @@ struct MetadataService {
         return codes.filter { seen.insert($0).inserted }.map(Formatting.countryName(code:))
     }
 
-    /// Nur die Produktionsländer (ohne OMDb), z. B. zum Nachtragen bei gespeicherten Titeln.
-    func countries(tmdbID: Int, type: MediaType) async throws -> [String] {
+    /// Breites Szenenbild für die Detailansicht (nil, wenn TMDB keins hat).
+    func backdropURL(tmdbID: Int, type: MediaType) async throws -> URL? {
         let j = try await tmdb("/\(type.tmdbPath)/\(tmdbID)", [])
-        return Self.countries(from: j)
+        guard let path = j["backdrop_path"] as? String, !path.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w1280\(path)")
+    }
+
+    /// Serien: Besetzung über alle Staffeln, nicht nur die der letzten.
+    private static func creditsKey(_ type: MediaType) -> String {
+        type == .movie ? "credits" : "aggregate_credits"
+    }
+
+    /// Hauptbesetzung (nach TMDB-Reihenfolge) aus einer Detailantwort mit Credits.
+    static func cast(from j: [String: Any], type: MediaType, limit: Int = 4) -> [String] {
+        let people = (j[creditsKey(type)] as? [String: Any])?["cast"] as? [[String: Any]] ?? []
+        var seen = Set<String>()
+        return people
+            .sorted { ($0["order"] as? Int ?? .max) < ($1["order"] as? Int ?? .max) }
+            .compactMap { $0["name"] as? String }
+            .filter { seen.insert($0).inserted }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    /// Länder und Hauptbesetzung (ohne OMDb), zum Nachtragen bei gespeicherten Titeln.
+    func countriesAndCast(tmdbID: Int, type: MediaType) async throws -> (countries: [String], cast: [String]) {
+        let j = try await tmdb("/\(type.tmdbPath)/\(tmdbID)", [
+            URLQueryItem(name: "append_to_response", value: Self.creditsKey(type)),
+        ])
+        return (Self.countries(from: j), Self.cast(from: j, type: type))
     }
 
     private static func parseResults(_ json: [String: Any], fixedType: MediaType?) -> [SearchResult] {
@@ -250,6 +278,7 @@ struct MetadataService {
         if d.year.isEmpty, let y = value("Year") { d.year = String(y.prefix(4)) }
         if d.genres.isEmpty, let g = value("Genre") { d.genres = g }
         if d.countries.isEmpty, let c = value("Country") { d.countries = c }
+        if d.cast.isEmpty, let a = value("Actors") { d.cast = a }
         if d.summary.isEmpty, let p = value("Plot") { d.summary = p }
         if d.posterURL.isEmpty, let p = value("Poster") { d.posterURL = p }
         if d.runtimeMinutes == 0, let r = value("Runtime"),

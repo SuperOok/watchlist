@@ -1,4 +1,4 @@
-# WatchlistMatch
+# Matchlist
 
 iPhone-App (SwiftUI, iOS 17+) für eine gemeinsame Streaming-Watchlist zweier Personen.
 
@@ -9,11 +9,11 @@ iPhone-App (SwiftUI, iOS 17+) für eine gemeinsame Streaming-Watchlist zweier Pe
 | **Entdecken** | Zwei Bereiche: **Von Partner:in** (offene Vorschläge der anderen Person, Anzahl als Badge am Tab) und **Streaming** (aktuell im Abo verfügbare Titel der eigenen Dienste via TMDB, Region DE). Filter: Alle/Filme/Serien und Genre; bei Streaming zusätzlich Sortierung. Pro Titel: „Will ich sehen“, „Eher nicht“, „Schon gesehen“. |
 | **Gemeinsam** | Titel, die beide sehen wollen (Match). |
 | **Einzeln** | Titel, die nur eine Person sehen will (Umschalter oben). |
-| **Archiv** | „Gesehen“ (Zusammen / Ich / Partner:in) mit Sternebewertung und „Abgelehnt“; sortierbar nach Datum, Bewertung, Bewertungsdatum oder alphabetisch. |
+| **Archiv** | „Gesehen“ (Zusammen / Ich / Partner:in) mit Popcorn-Bewertung (1–5) und „Abgelehnt“; sortierbar nach Datum, Bewertung, Bewertungsdatum oder alphabetisch. |
 
 Jede Person hat pro Titel eine Entscheidung, die im Eintrag oder per Wischgeste jederzeit geändert werden kann. Ein Match entsteht, sobald beide „Will ich sehen“ gewählt haben.
 
-Ein Match wird mit einer Animation angezeigt (sie ist auch das App-Icon, siehe `tools/`): zwei Hände greifen gleichzeitig in eine Popcorntüte.
+Ein Match wird mit einer Animation angezeigt (sie ist auch das App-Icon, siehe `tools/`): zwei Hände greifen gleichzeitig in eine Popcorntüte. Beim Start erscheint „Watchlist“ über dieser Animation, das W dreht sich zum M – „Matchlist“.
 
 **Teilen aus Streaming-Apps:** Über „Teilen → Watchlist“ (Netflix, Disney+, Apple TV, Prime Video, Safari) erkennt die Share Extension Titel und Dienst aus Link bzw. Text, sucht den Treffer bei TMDB und merkt ihn vor. Die App übernimmt gemerkte Titel beim nächsten Öffnen.
 
@@ -22,7 +22,7 @@ Pro Titel: Titel, Art, Jahr, Genre, Streaming-Dienst(e), Länge, IMDb- und Rotte
 ## Architektur
 
 - **Sync:** Core Data + `NSPersistentCloudKitContainer` mit privatem und geteiltem Store. Eine Person lädt über *Einstellungen → Partner:in einladen* ein (CloudKit-Share, Versand per Nachricht). Nach Annahme arbeiten beide auf derselben CloudKit-Zone; zuvor privat angelegte Titel der eingeladenen Person werden automatisch übernommen.
-- **Datenmodell:** `Household` → `Title` (`WatchTitle`) → `Vote` (Entscheidung + Sterne je Person). Getrennte Vote-Datensätze vermeiden Schreibkonflikte zwischen den Geräten.
+- **Datenmodell:** `Household` → `Title` (`WatchTitle`) → `Vote` (Entscheidung + Popcorn-Bewertung je Person). Getrennte Vote-Datensätze vermeiden Schreibkonflikte zwischen den Geräten.
 - **Share Extension:** Target `WatchlistShare`; Austausch mit der App über die App Group `group.de.hfuhrmann.Watchlist` (Warteschlange `ShareInbox`, API-Keys, Dienstauswahl). Gemeinsamer Code liegt in `Shared/`.
 - **Doppelte Einträge:** Fügen beide denselben Titel vor dem Sync hinzu, werden die Einträge zusammengeführt und als beidseitiger Daumen hoch gewertet.
 - **Metadaten:** TMDB (Suche, Poster, Genres, Länge, Trailer, Streaming-Anbieter in DE via JustWatch-Daten) und OMDb (IMDb/Rotten Tomatoes). Beide Keys sind kostenlos und werden in den Einstellungen hinterlegt. Ohne Keys funktioniert die manuelle Eingabe.

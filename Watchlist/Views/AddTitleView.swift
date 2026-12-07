@@ -39,6 +39,7 @@ struct AddTitleView: View {
                         Label("Manuell eingeben", systemImage: "square.and.pencil")
                     }
                 }
+                .listRowBackground(Theme.card)
             }
             .overlay {
                 if searching || loadingDetails {
@@ -54,6 +55,7 @@ struct AddTitleView: View {
                 guard !Task.isCancelled else { return }
                 await runSearch()
             }
+            .themedListBackground()
             .navigationTitle("Titel hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $draft) { initial in
@@ -131,6 +133,7 @@ struct TitleFormView: View {
                 .pickerStyle(.segmented)
                 TextField("Jahr", text: $draft.year).keyboardType(.numberPad)
             }
+            .listRowBackground(Theme.card)
 
             Section("Streaming-Dienst") {
                 ForEach(providerChoices, id: \.self) { provider in
@@ -151,10 +154,12 @@ struct TitleFormView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
 
             Section("Details") {
                 TextField("Genres, kommagetrennt", text: $draft.genres)
                 TextField("Produktionsland, kommagetrennt", text: $draft.countries)
+                TextField("Hauptdarsteller, kommagetrennt", text: $draft.cast)
                 Stepper(value: $draft.runtimeMinutes, in: 0...600, step: 5) {
                     LabeledContent(draft.mediaType == .series ? "Länge pro Folge" : "Länge",
                                    value: draft.runtimeMinutes > 0 ? "\(draft.runtimeMinutes) min" : "–")
@@ -171,11 +176,13 @@ struct TitleFormView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+            .listRowBackground(Theme.card)
 
             Section("Kurze Zusammenfassung") {
                 TextField("Worum geht's?", text: $draft.summary, axis: .vertical)
                     .lineLimit(3...10)
             }
+            .listRowBackground(Theme.card)
 
             if MetadataService.current.hasOMDb {
                 Section {
@@ -190,8 +197,10 @@ struct TitleFormView: View {
                 } footer: {
                     if let message { Text(message) }
                 }
+                .listRowBackground(Theme.card)
             }
         }
+        .themedListBackground()
         .navigationTitle(draft.name.isEmpty ? "Neuer Titel" : draft.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -20,18 +20,9 @@ struct TitleDetailView: View {
         let _ = votes.count
         List {
             Section {
-                HStack(alignment: .top, spacing: 16) {
-                    PosterView(url: title.posterLink, width: 110)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(title.displayName).font(.title2.weight(.semibold)).fontDesign(.serif)
-                        Text(title.metaLine).font(.subheadline).foregroundStyle(.secondary)
-                        RatingsLine(title: title)
-                        FlowLayout {
-                            ForEach(title.providerList, id: \.self) { ProviderBadge(name: $0) }
-                        }
-                    }
-                }
-                .listRowBackground(Color.clear)
+                DetailHeader(title: title)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
 
             Section {
@@ -48,12 +39,17 @@ struct TitleDetailView: View {
             } footer: {
                 Text("Lässt sich jederzeit ändern. „Eher nicht“ legt den Titel im Archiv unter „Abgelehnt“ ab, „Gesehen“ unter „Gesehen“.")
             }
+            .listRowBackground(Theme.card)
 
             if let summary = title.summary, !summary.isEmpty {
                 Section("Worum geht's") { Text(summary) }
+                    .listRowBackground(Theme.card)
             }
 
             Section("Infos") {
+                if !title.castList.isEmpty {
+                    LabeledContent("Hauptdarsteller", value: title.castList.joined(separator: "\n"))
+                }
                 if !title.genreList.isEmpty {
                     LabeledContent("Genre", value: title.genreList.joined(separator: ", "))
                 }
@@ -78,6 +74,7 @@ struct TitleDetailView: View {
                 }
                 LabeledContent("Hinzugefügt von", value: title.addedByName ?? "?")
             }
+            .listRowBackground(Theme.card)
 
             Section("Status") {
                 if let status = title.statusText(me: me, partner: partnerName) {
@@ -93,6 +90,7 @@ struct TitleDetailView: View {
                           systemImage: title.watched ? "arrow.uturn.backward" : "checkmark.circle")
                 }
             }
+            .listRowBackground(Theme.card)
 
             Section("Bewertungen") {
                 HStack {
@@ -116,6 +114,7 @@ struct TitleDetailView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
 
             Section {
                 Button {
@@ -128,7 +127,9 @@ struct TitleDetailView: View {
             } footer: {
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
             }
+            .listRowBackground(Theme.card)
         }
+        .themedListBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Bearbeiten") { editing = true }
@@ -190,4 +191,101 @@ struct TitleDetailView: View {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+/// Kopf der Detailansicht: Szenenbild, weich in den Hintergrund ausgeblendet,
+/// davor das Poster mit Titel und Eckdaten.
+private struct DetailHeader: View {
+    @ObservedObject var title: WatchTitle
+    @State private var backdrop: URL?
+
+    private var info: CardInfo { CardInfo(title: title) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack(alignment: .bottomLeading) {
+                backdropView
+                    .frame(height: 190)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(stops: [.init(color: .clear, location: 0.35),
+                                               .init(color: Theme.background, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                HStack(alignment: .bottom, spacing: 14) {
+                    PosterView(url: title.posterLink, width: 92)
+                        .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title.displayName)
+                            .font(.title2.weight(.semibold))
+                            .fontDesign(.serif)
+                            .lineLimit(3)
+                        Text(info.metaLine)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.bottom, 4)
+                }
+                .padding(.horizontal, 14)
+                .offset(y: 46)
+            }
+            .padding(.bottom, 46)
+
+            VStack(alignment: .leading, spacing: 8) {
+                RatingsLine(title: title)
+                if !info.genres.isEmpty {
+                    Text(info.genres.joined(separator: ", "))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if !title.providerList.isEmpty {
+                    FlowLayout {
+                        ForEach(title.providerList, id: \.self) { ProviderBadge(name: $0) }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 6)
+        }
+        .task(id: title.tmdbID) { await loadBackdrop() }
+    }
+
+    @ViewBuilder private var backdropView: some View {
+        if let backdrop {
+            AsyncImage(url: backdrop) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Theme.nightGradient
+                }
+            }
+        } else {
+            // Ohne Szenenbild: Nachtblau mit stark vergrößertem, weichgezeichnetem Poster.
+            ZStack {
+                Theme.nightGradient
+                AsyncImage(url: title.posterLink) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill().blur(radius: 30).opacity(0.55)
+                    }
+                }
+            }
+        }
+    }
+
+    private func loadBackdrop() async {
+        guard title.tmdbID > 0 else { return }
+        let key = tmdbKey(title.kind, Int(title.tmdbID))
+        if let cached = BackdropCache.urls[key] { backdrop = cached; return }
+        let url = try? await MetadataService.current.backdropURL(tmdbID: Int(title.tmdbID), type: title.kind)
+        BackdropCache.urls[key] = url
+        backdrop = url
+    }
+}
+
+@MainActor
+private enum BackdropCache {
+    static var urls: [String: URL?] = [:]
 }

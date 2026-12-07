@@ -19,6 +19,7 @@ extension WatchTitle {
     var kind: MediaType { MediaType(rawValue: mediaType ?? "") ?? .movie }
     var genreList: [String] { splitList(genres) }
     var countryList: [String] { splitList(countries) }
+    var castList: [String] { splitList(cast) }
     var providerList: [String] { splitList(providers) }
     var voteList: [Vote] { (votes as? Set<Vote>).map(Array.init) ?? [] }
     var tmdbKeyValue: String? { tmdbID > 0 ? tmdbKey(kind, Int(tmdbID)) : nil }
@@ -136,6 +137,7 @@ extension TitleDraft {
         year = t.year ?? ""
         genres = t.genres ?? ""
         countries = t.countries ?? ""
+        cast = t.cast ?? ""
         providers = t.providerList
         runtimeMinutes = Int(t.runtimeMinutes)
         seasons = Int(t.seasons)
@@ -155,6 +157,7 @@ extension TitleDraft {
         t.genres = splitList(genres).joined(separator: ", ")
         // Leerer Wert heißt „unbekannt“; nil bleibt für noch nicht abgefragte Titel reserviert.
         if !countries.isEmpty || t.countries != nil { t.countries = splitList(countries).joined(separator: ", ") }
+        if !cast.isEmpty || t.cast != nil { t.cast = splitList(cast).joined(separator: ", ") }
         t.providers = providers.joined(separator: ", ")
         t.runtimeMinutes = Int32(runtimeMinutes)
         t.seasons = Int16(seasons)

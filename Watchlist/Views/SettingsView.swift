@@ -42,6 +42,7 @@ struct SettingsView: View {
                 Section("Profil") {
                     TextField("Dein Name", text: $identity.displayName)
                 }
+                .listRowBackground(Theme.card)
 
                 Section {
                     SyncStatusRow(monitor: monitor, isShared: share != nil)
@@ -84,6 +85,7 @@ struct SettingsView: View {
                         Text(shareFooter)
                     }
                 }
+                .listRowBackground(Theme.card)
 
                 Section {
                     ForEach(Providers.streaming, id: \.self) { provider in
@@ -105,6 +107,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("„Entdecken“ zeigt nur Titel, die auf diesen Diensten im Abo oder kostenlos verfügbar sind. Die Auswahl gilt für dieses Gerät.")
                 }
+                .listRowBackground(Theme.card)
 
                 Section {
                     SecureField("TMDB API-Key oder Read Access Token", text: $tmdbKey)
@@ -120,7 +123,9 @@ struct SettingsView: View {
                 } footer: {
                     Text("TMDB liefert Suche, Poster, Genres, Länge, Trailer und die Streaming-Dienste in Deutschland (Daten von JustWatch). OMDb ergänzt IMDb- und Rotten-Tomatoes-Bewertungen. Die Keys bleiben auf diesem Gerät.")
                 }
+                .listRowBackground(Theme.card)
             }
+            .themedListBackground()
             .navigationTitle("Einstellungen")
             .task { share = persistence.currentShare() }
             .onChange(of: monitor.lastImport) { share = persistence.currentShare() }

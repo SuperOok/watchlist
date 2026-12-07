@@ -152,6 +152,8 @@ struct TitleDraft: Hashable {
     var genres = ""
     /// Produktionsländer, kommagetrennt (kurze deutsche Namen).
     var countries = ""
+    /// Hauptdarsteller:innen, kommagetrennt (höchstens vier).
+    var cast = ""
     var providers: [String] = []
     var runtimeMinutes = 0
     var seasons = 0

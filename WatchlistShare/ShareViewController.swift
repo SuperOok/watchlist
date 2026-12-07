@@ -114,7 +114,7 @@ struct ShareView: View {
                             .font(.system(size: 44))
                             .foregroundStyle(.tint)
                         Text("„\(saved)“ gemerkt").font(.headline)
-                        Text("Wird beim nächsten Öffnen von WatchlistMatch übernommen.")
+                        Text("Wird beim nächsten Öffnen von Matchlist übernommen.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -124,7 +124,7 @@ struct ShareView: View {
                     form
                 }
             }
-            .navigationTitle("Zu WatchlistMatch")
+            .navigationTitle("Zu Matchlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

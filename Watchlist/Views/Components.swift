@@ -28,7 +28,7 @@ struct ProviderBadge: View {
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(Theme.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .foregroundStyle(.primary.opacity(0.8))
     }
 }
@@ -39,6 +39,7 @@ struct CardInfo {
     /// Jahr · Land · Art (ohne Genres – die stehen in einer eigenen Zeile).
     var metaLine: String
     var genres: [String]
+    var cast: [String]
     var imdbRating: String
     var rtRating: String
     var runtimeText: String?
@@ -52,6 +53,7 @@ struct CardInfo {
         name = t.displayName
         metaLine = Formatting.metaLine(year: t.year, countries: t.countryList, kind: t.kind, genres: [])
         genres = t.genreList
+        cast = t.castList
         imdbRating = t.imdbRating ?? ""
         rtRating = t.rtRating ?? ""
         runtimeText = t.runtimeText
@@ -66,6 +68,7 @@ struct CardInfo {
         name = d.name
         metaLine = Formatting.metaLine(year: d.year, countries: splitList(d.countries), kind: d.mediaType, genres: [])
         genres = splitList(d.genres)
+        cast = splitList(d.cast)
         imdbRating = d.imdbRating
         rtRating = d.rtRating
         runtimeText = Formatting.runtime(minutes: d.runtimeMinutes, seasons: d.seasons, kind: d.mediaType)
@@ -132,9 +135,21 @@ struct RatingsLine: View {
     }
 }
 
+/// Kleines Symbol vor der Darstellerzeile, oben bündig mit dem Text.
+private struct CastLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            configuration.icon.font(.caption2).imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
 /// Große Karte für Vorschläge und Entdecken.
 struct InfoCard: View {
     let info: CardInfo
+    /// Durchschnittsfarbe des Posters für eine dezente Tönung der Karte.
+    @State private var tint: Color?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -157,6 +172,18 @@ struct InfoCard: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                    }
+                    if !info.cast.isEmpty {
+                        Label {
+                            Text(info.cast.prefix(3).joined(separator: ", "))
+                        } icon: {
+                            Image(systemName: "person.2.fill")
+                        }
+                        .labelStyle(CastLabelStyle())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .accessibilityLabel("Mit \(info.cast.prefix(3).joined(separator: ", "))")
                     }
                 }
             }
@@ -187,18 +214,16 @@ struct InfoCard: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            // Die Farbfläche bestimmt die Größe; das weichgezeichnete Poster liegt als
-            // Overlay darauf und wird auf die Kartenform beschnitten.
-            Color(.secondarySystemGroupedBackground)
+            // Theme-Fläche, oben leicht in der Farbe des Posters getönt.
+            Theme.card
                 .overlay {
-                    AsyncImage(url: info.posterURL) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill().blur(radius: 50).opacity(0.18)
-                        }
-                    }
+                    LinearGradient(colors: [(tint ?? .clear).opacity(0.28), (tint ?? .clear).opacity(0.06)],
+                                   startPoint: .top, endPoint: .bottom)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .animation(.easeOut(duration: 0.4), value: tint)
         }
+        .task(id: info.posterURL) { tint = await PosterPalette.color(for: info.posterURL) }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
@@ -265,6 +290,7 @@ struct ThumbsBar: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Theme.red)
         }
         .controlSize(.large)
         .font(.callout.weight(.medium))
@@ -367,6 +393,7 @@ struct MatchCelebration: View {
             Text("Match")
                 .font(.largeTitle.weight(.bold))
                 .fontDesign(.serif)
+                .foregroundStyle(Theme.cream)
             Text("„\(name)“ steht jetzt auf eurer gemeinsamen Liste.")
                 .font(.callout)
                 .multilineTextAlignment(.center)
@@ -383,12 +410,7 @@ struct MatchCelebration: View {
         .padding(.vertical, 28)
         .padding(.horizontal, 24)
         .frame(maxWidth: 340)
-        .background(
-            LinearGradient(colors: [Color(red: 0.30, green: 0.40, blue: 0.56),
-                                    Color(red: 0.13, green: 0.18, blue: 0.29)],
-                           startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-        )
+        .background(Theme.nightGradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(.white.opacity(0.15), lineWidth: 1)
@@ -412,28 +434,42 @@ extension View {
     }
 }
 
+/// Bewertung mit fünf Popcorn-Symbolen (passend zum Match-Motiv).
 struct StarRating: View {
     let value: Int16
     var onChange: ((Int16) -> Void)?
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(1...5, id: \.self) { i in
                 if let onChange {
                     // Eigene Buttons, damit Tippen in Listenzeilen nicht die Detailansicht öffnet.
                     Button {
                         onChange(Int16(i) == value ? 0 : Int16(i))
                     } label: {
-                        Image(systemName: i <= value ? "star.fill" : "star").foregroundStyle(.yellow)
+                        kernel(filled: i <= value)
                     }
                     .buttonStyle(.borderless)
                 } else {
-                    Image(systemName: i <= value ? "star.fill" : "star").foregroundStyle(.yellow)
+                    kernel(filled: i <= value)
                 }
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("\(value) von 5 Sternen")
+        .accessibilityLabel("\(value) von 5 Popcorn")
+        .accessibilityAdjustableAction { direction in
+            guard let onChange else { return }
+            switch direction {
+            case .increment: onChange(min(5, value + 1))
+            case .decrement: onChange(max(0, value - 1))
+            @unknown default: break
+            }
+        }
+    }
+
+    private func kernel(filled: Bool) -> some View {
+        Image(systemName: filled ? "popcorn.fill" : "popcorn")
+            .foregroundStyle(filled ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary))
     }
 }
 

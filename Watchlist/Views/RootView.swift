@@ -44,7 +44,7 @@ struct OnboardingView: View {
             PopcornMatchIcon(size: 120)
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
-            Text("WatchlistMatch").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
+            Text("Matchlist").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
             Text("Titel sammeln, gegenseitig vorschlagen und bei einem Match gemeinsam schauen.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -59,6 +59,8 @@ struct OnboardingView: View {
             Spacer()
         }
         .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
     }
 
     private func save() {

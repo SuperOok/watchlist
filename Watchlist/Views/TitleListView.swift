@@ -161,8 +161,10 @@ struct TitleListView: View {
                         .tint(.accentColor)
                     }
                     .swipeActions(edge: .trailing) { decisionSwipeActions(for: title) }
+                    .listRowBackground(Theme.card)
                 }
             }
+            .themedListBackground()
             .overlay {
                 if filtered.isEmpty { emptyState }
             }

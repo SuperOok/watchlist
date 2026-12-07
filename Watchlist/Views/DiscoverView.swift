@@ -260,6 +260,7 @@ struct DiscoverView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Theme.background)
             .navigationTitle("Entdecken")
             .toolbar {
                 if currentSource == .streaming {

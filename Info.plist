@@ -6,6 +6,11 @@
 	<string>$(TMDB_API_KEY)</string>
 	<key>OMDBAPIKey</key>
 	<string>$(OMDB_API_KEY)</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>CKSharingSupported</key>
 	<true/>
 	<key>UIBackgroundModes</key>

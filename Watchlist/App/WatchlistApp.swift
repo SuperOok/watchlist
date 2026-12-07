@@ -7,6 +7,7 @@ struct WatchlistApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var identity = Identity()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showSplash = true
     private let persistence = PersistenceController.shared
 
     init() {
@@ -30,6 +31,14 @@ struct WatchlistApp: App {
                         DemoData.seed(identity: identity)
                     }
                     #endif
+                }
+                .overlay {
+                    if showSplash {
+                        SplashView {
+                            withAnimation(.easeInOut(duration: 0.45)) { showSplash = false }
+                        }
+                        .transition(.opacity)
+                    }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active, identity.isReady else { return }
