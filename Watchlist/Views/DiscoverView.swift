@@ -62,8 +62,19 @@ final class DiscoverModel: ObservableObject {
     /// Titel, deren Details nicht geladen werden konnten (werden dann mit Basisdaten gezeigt).
     @Published private(set) var failedDetails: Set<String> = []
 
+    /// In dieser Sitzung übersprungene Titel – sie kommen nach allen anderen geladenen Titeln
+    /// wieder und stehen nach einem Neustart wieder an ihrem normalen Platz.
+    @Published private(set) var skipped: [String] = []
+
     func visible(excluding existing: Set<String>) -> [SearchResult] {
-        items.filter { !existing.contains($0.id) && !dismissed.contains($0.id) && isOnSubscribedService($0.id) }
+        let open = items.filter { !existing.contains($0.id) && !dismissed.contains($0.id) && isOnSubscribedService($0.id) }
+        let later = Set(skipped)
+        return open.filter { !later.contains($0.id) } + skipped.compactMap { id in open.first { $0.id == id } }
+    }
+
+    func skip(_ result: SearchResult) {
+        skipped.removeAll { $0 == result.id }
+        skipped.append(result.id)
     }
 
     /// TMDB liefert bei der Suche nach Anbietern vereinzelt Titel, die nicht (mehr) auf einem
@@ -77,18 +88,23 @@ final class DiscoverModel: ObservableObject {
         details[id] != nil || failedDetails.contains(id)
     }
 
-    func reloadIfNeeded() async {
+    func reloadIfNeeded(existing: Set<String> = []) async {
         guard config != loadedConfig else { return }
-        await reload()
+        await reload(existing: existing)
     }
 
-    func reload() async {
+    func reload(existing: Set<String> = []) async {
         loadedConfig = config
         items = []
         pages = [:]
         totalPages = [:]
         errorMessage = nil
-        await loadMore()
+        await loadMore(existing: existing)
+    }
+
+    /// Gibt es für die aktuelle Auswahl noch nicht geladene Seiten?
+    var hasMorePages: Bool {
+        kind.types.contains { (pages[$0] ?? 0) < (totalPages[$0] ?? 1) }
     }
 
     /// Typen, die für die aktuelle Auswahl abgefragt werden, mit den IDs der ausgeblendeten Genres.
@@ -98,10 +114,23 @@ final class DiscoverModel: ObservableObject {
         }
     }
 
-    func loadMore() async {
+    /// Lädt so lange weitere Seiten, bis genug noch nicht gesehene Titel bereitstehen.
+    /// Früher wurde nur eine Seite geladen: Waren darauf alle Titel schon entschieden oder
+    /// abgelehnt, blieb die Liste leer und es hieß fälschlich „Alles gesichtet“.
+    func loadMore(existing: Set<String> = [], minimum: Int = 8, maxPages: Int = 12) async {
         guard service.hasTMDB, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        let requestedConfig = config
+        var rounds = 0
+        repeat {
+            await loadNextPage()
+            rounds += 1
+        } while requestedConfig == config && errorMessage == nil && hasMorePages
+            && visible(excluding: existing).count < minimum && rounds < maxPages
+    }
+
+    private func loadNextPage() async {
         do {
             if providerMap == nil { providerMap = try await service.providerIDs() }
             if genreMap.isEmpty {
@@ -272,23 +301,23 @@ struct DiscoverView: View {
                         .accessibilityLabel("Einstellungen")
                 }
             }
-            .sheet(isPresented: $showSettings, onDismiss: { Task { await model.reloadIfNeeded() } }) {
+            .sheet(isPresented: $showSettings, onDismiss: { Task { await model.reloadIfNeeded(existing: existingKeys) } }) {
                 SettingsView()
             }
             .task {
-                await model.reloadIfNeeded()
+                await model.reloadIfNeeded(existing: existingKeys)
                 await archiveFormerlyDismissed()
             }
             .onChange(of: model.kind) {
-                Task { await model.reload() }
+                Task { await model.reload(existing: existingKeys) }
             }
-            .onChange(of: model.excludedGenres) { Task { await model.reload() } }
+            .onChange(of: model.excludedGenres) { Task { await model.reload(existing: existingKeys) } }
             .sheet(isPresented: $showGenres) {
                 GenreFilterSheet(options: genreOptions, excluded: $model.excludedGenres)
             }
-            .onChange(of: model.sort) { Task { await model.reload() } }
+            .onChange(of: model.sort) { Task { await model.reload(existing: existingKeys) } }
             .onChange(of: queue.count) { _, count in
-                if count < 5 { Task { await model.loadMore() } }
+                if count < 5 { Task { await model.loadMore(existing: existingKeys) } }
             }
             .matchBanner($match)
         }
@@ -349,6 +378,9 @@ struct DiscoverView: View {
                     thumbsUp(current)
                 }, onSeen: {
                     markSeen(current)
+                }, onSkip: {
+                    model.skip(current)
+                    lastAdded = "„\(info.name)“ übersprungen – kommt später wieder"
                 })
             }
             .padding([.horizontal, .bottom])
@@ -361,15 +393,19 @@ struct DiscoverView: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Erneut versuchen") { Task { await model.reload() } }
+                Button("Erneut versuchen") { Task { await model.reload(existing: existingKeys) } }
             }
+        } else if model.hasMorePages {
+            // Viele Titel hintereinander waren schon bekannt – weitersuchen statt „Alles gesichtet“.
+            FilmReelLoading(text: "Suche weitere Titel …")
+                .task { await model.loadMore(existing: existingKeys) }
         } else {
             ContentUnavailableView {
                 Label("Alles gesichtet", systemImage: "checkmark.circle")
             } description: {
                 Text("Für diese Auswahl gibt es keine weiteren Titel. Abgelehnte und gesehene Titel stehen im Archiv.")
             } actions: {
-                Button("Neu laden") { Task { await model.reload() } }
+                Button("Neu laden") { Task { await model.reload(existing: existingKeys) } }
             }
         }
     }

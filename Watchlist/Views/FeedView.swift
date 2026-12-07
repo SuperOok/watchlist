@@ -16,6 +16,8 @@ struct ProposalsView: View {
     @FetchRequest(sortDescriptors: []) private var votes: FetchedResults<Vote>
 
     @State private var detail: WatchTitle?
+    /// Übersprungene Vorschläge (in dieser Sitzung) wandern ans Ende der Reihe.
+    @State private var skipped: [NSManagedObjectID] = []
 
     static func pending<S: Sequence>(_ titles: S, me: String, kind: DiscoverKind = .all,
                                      excludedGenres: Set<String> = []) -> [WatchTitle]
@@ -28,7 +30,10 @@ struct ProposalsView: View {
 
     private var queue: [WatchTitle] {
         _ = votes.count
-        return Self.pending(titles, me: identity.memberID, kind: kind, excludedGenres: excludedGenres)
+        let pending = Self.pending(titles, me: identity.memberID, kind: kind, excludedGenres: excludedGenres)
+        let later = Set(skipped)
+        return pending.filter { !later.contains($0.objectID) }
+            + skipped.compactMap { id in pending.first { $0.objectID == id } }
     }
 
     private var partner: String { Partner.name(from: titles, me: identity.memberID) }
@@ -44,7 +49,8 @@ struct ProposalsView: View {
 
                     ThumbsBar(onNo: { decide(.no, on: current) },
                               onYes: { decide(.yes, on: current) },
-                              onSeen: { decide(.seen, on: current) })
+                              onSeen: { decide(.seen, on: current) },
+                              onSkip: queue.count > 1 ? { skip(current) } : nil)
                 }
                 .padding([.horizontal, .bottom])
             } else {
@@ -66,6 +72,11 @@ struct ProposalsView: View {
         .sheet(item: $detail) { t in
             NavigationStack { TitleDetailView(title: t) }
         }
+    }
+
+    private func skip(_ title: WatchTitle) {
+        skipped.removeAll { $0 == title.objectID }
+        skipped.append(title.objectID)
     }
 
     private func decide(_ decision: Decision, on title: WatchTitle) {

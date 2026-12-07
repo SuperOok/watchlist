@@ -76,6 +76,39 @@ struct TitleDetailView: View {
             }
             .listRowBackground(Theme.card)
 
+            if title.decision(of: me) == .yes && !title.watched {
+                Section {
+                    HStack {
+                        Text("Du")
+                        Spacer()
+                        InterestRating(value: title.interest(of: me)) { value in
+                            persistence.setInterest(value, on: title, by: identity)
+                        }
+                    }
+                    if let other = title.otherVote(than: me), other.decisionValue == .yes {
+                        HStack {
+                            Text(other.memberName ?? partnerName)
+                            Spacer()
+                            InterestRating(value: other.interest)
+                        }
+                    }
+                    if title.isMatched {
+                        HStack {
+                            Text("Must-See-Score")
+                            Spacer()
+                            MustSeeBadge(score: title.mustSeeScore)
+                        }
+                    }
+                } header: {
+                    Text("Vorfreude")
+                } footer: {
+                    Text(title.isMatched
+                         ? "Haben beide ihre Vorfreude angegeben, entsteht ein gemeinsamer Score von 0 bis 100. Er ist nur hoch, wenn beide wirklich wollen."
+                         : "Sobald \(partnerName) auch „Will ich sehen“ wählt, entsteht daraus euer Must-See-Score.")
+                }
+                .listRowBackground(Theme.card)
+            }
+
             Section("Status") {
                 if let status = title.statusText(me: me, partner: partnerName) {
                     Text(status)

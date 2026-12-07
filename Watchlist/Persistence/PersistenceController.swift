@@ -295,6 +295,10 @@ final class PersistenceController {
         }
     }
 
+    func setInterest(_ interest: Int16, on title: WatchTitle, by identity: Identity) {
+        withVote(on: title, by: identity) { $0.interest = interest }
+    }
+
     private func withVote(on title: WatchTitle, by identity: Identity, change: (Vote) -> Void) {
         var created: Vote?
         let vote: Vote

@@ -150,54 +150,60 @@ struct InfoCard: View {
     let info: CardInfo
     /// Durchschnittsfarbe des Posters für eine dezente Tönung der Karte.
     @State private var tint: Color?
+    /// Aufgeklappte Zusammenfassung: Kopfbereich schrumpft auf den Titel, der Text bekommt die Karte.
+    @State private var summaryExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 16) {
-                PosterView(url: info.posterURL, width: 104)
-                    .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(info.name)
-                        .font(.title2.weight(.semibold))
-                        .fontDesign(.serif)
-                        .lineLimit(3)
-                    if !info.metaLine.isEmpty {
-                        Text(info.metaLine)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    RatingsLine(info: info)
-                    if !info.genres.isEmpty {
-                        Text(info.genres.joined(separator: ", "))
+            if summaryExpanded {
+                Text(info.name)
+                    .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
+                    .lineLimit(1)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    PosterView(url: info.posterURL, width: 104)
+                        .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(info.name)
+                            .font(.title2.weight(.semibold))
+                            .fontDesign(.serif)
+                            .lineLimit(3)
+                        if !info.metaLine.isEmpty {
+                            Text(info.metaLine)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        RatingsLine(info: info)
+                        if !info.genres.isEmpty {
+                            Text(info.genres.joined(separator: ", "))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        if !info.cast.isEmpty {
+                            Label {
+                                Text(info.cast.prefix(3).joined(separator: ", "))
+                            } icon: {
+                                Image(systemName: "person.2.fill")
+                            }
+                            .labelStyle(CastLabelStyle())
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
-                    }
-                    if !info.cast.isEmpty {
-                        Label {
-                            Text(info.cast.prefix(3).joined(separator: ", "))
-                        } icon: {
-                            Image(systemName: "person.2.fill")
+                            .accessibilityLabel("Mit \(info.cast.prefix(3).joined(separator: ", "))")
                         }
-                        .labelStyle(CastLabelStyle())
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .accessibilityLabel("Mit \(info.cast.prefix(3).joined(separator: ", "))")
                     }
                 }
             }
 
             if !info.summary.isEmpty {
                 // Vorrang beim Platz: so viel Zusammenfassung wie in die Karte passt.
-                Text(info.summary)
-                    .font(.callout)
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(10)
+                SummaryText(text: info.summary, expanded: $summaryExpanded)
                     .layoutPriority(1)
             }
 
-            Spacer(minLength: 0)
+            if !summaryExpanded { Spacer(minLength: 0) }
             Divider()
             HStack(spacing: 8) {
                 if let link = info.trailerURL {
@@ -231,6 +237,54 @@ struct InfoCard: View {
     }
 }
 
+/// Zusammenfassung in der Vorschaukarte: gekürzt mit „mehr“, per Tippen aufgeklappt und dann scrollbar.
+private struct SummaryText: View {
+    let text: String
+    @Binding var expanded: Bool
+
+    var body: some View {
+        Group {
+            if expanded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        summaryText
+                        toggleHint("weniger", systemImage: "chevron.up")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.visible)
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                // Passt der ganze Text, erscheint er ohne Hinweis; sonst gekürzt mit „mehr“.
+                ViewThatFits(in: .vertical) {
+                    summaryText.fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        summaryText.lineLimit(10)
+                        toggleHint("mehr", systemImage: "chevron.down")
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() } }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(expanded ? "Tippen zum Einklappen" : "Tippen zeigt die ganze Zusammenfassung")
+    }
+
+    private var summaryText: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.primary.opacity(0.85))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toggleHint(_ label: String, systemImage: String) -> some View {
+        Label(label, systemImage: systemImage)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.tint)
+    }
+}
+
 /// Dienste rechts in der Fußzeile; passt nicht alles, werden die übrigen als „+n“ zusammengefasst.
 struct ProviderBadges: View {
     let providers: [String]
@@ -260,40 +314,49 @@ struct ThumbsBar: View {
     let onNo: () -> Void
     let onYes: () -> Void
     var onSeen: (() -> Void)?
+    /// Ohne Entscheidung weiter – der Titel kommt später noch einmal.
+    var onSkip: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 10) {
-            buttons
-            if let onSeen {
-                Button(action: onSeen) {
-                    Label("Schon gesehen", systemImage: "eye")
-                        .font(.subheadline.weight(.medium))
+        VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                Button(action: onNo) {
+                    Label("Eher nicht", systemImage: "hand.thumbsdown")
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
                 .tint(.secondary)
-                .disabled(disabled)
-            }
-        }
-    }
 
-    private var buttons: some View {
-        HStack(spacing: 12) {
-            Button(action: onNo) {
-                Label("Eher nicht", systemImage: "hand.thumbsdown")
-                    .frame(maxWidth: .infinity)
+                Button(action: onYes) {
+                    Label("Will ich sehen", systemImage: "hand.thumbsup")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.red)
             }
-            .buttonStyle(.bordered)
-            .tint(.secondary)
+            .font(.callout.weight(.semibold))
 
-            Button(action: onYes) {
-                Label("Will ich sehen", systemImage: "hand.thumbsup")
-                    .frame(maxWidth: .infinity)
+            if onSeen != nil || onSkip != nil {
+                HStack(spacing: 14) {
+                    if let onSeen {
+                        Button(action: onSeen) {
+                            Label("Schon gesehen", systemImage: "eye")
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                    }
+                    if let onSkip {
+                        Button(action: onSkip) {
+                            Label("Überspringen", systemImage: "forward")
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.bordered)
+                .tint(.secondary)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.red)
         }
         .controlSize(.large)
-        .font(.callout.weight(.medium))
         .lineLimit(1)
         .minimumScaleFactor(0.85)
         .disabled(disabled)
@@ -473,6 +536,71 @@ struct StarRating: View {
     }
 }
 
+/// „Wie sehr will ich das sehen?“ – 1 bis 5 Flammen.
+struct InterestRating: View {
+    let value: Int16
+    var onChange: ((Int16) -> Void)?
+
+    static func label(_ value: Int16) -> String {
+        switch value {
+        case 1: return "Wenn's sein muss"
+        case 2: return "Ganz nett"
+        case 3: return "Gerne"
+        case 4: return "Sehr gerne"
+        case 5: return "Unbedingt"
+        default: return "Noch offen"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { i in
+                if let onChange {
+                    Button {
+                        onChange(Int16(i) == value ? 0 : Int16(i))
+                    } label: { flame(filled: i <= value) }
+                    .buttonStyle(.borderless)
+                } else {
+                    flame(filled: i <= value)
+                }
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Vorfreude: \(Self.label(value))")
+        .accessibilityAdjustableAction { direction in
+            guard let onChange else { return }
+            switch direction {
+            case .increment: onChange(min(5, value + 1))
+            case .decrement: onChange(max(0, value - 1))
+            @unknown default: break
+            }
+        }
+    }
+
+    private func flame(filled: Bool) -> some View {
+        Image(systemName: filled ? "flame.fill" : "flame")
+            .foregroundStyle(filled ? AnyShapeStyle(Theme.amber) : AnyShapeStyle(.tertiary))
+    }
+}
+
+/// Gemeinsamer Must-See-Score als kleine Plakette.
+struct MustSeeBadge: View {
+    let score: Int?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "flame.fill").font(.caption2)
+            Text(score.map { "\($0)" } ?? "–").font(.caption.weight(.bold)).monospacedDigit()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .foregroundStyle(score == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.white))
+        .background(score == nil ? AnyShapeStyle(Theme.chip) : AnyShapeStyle(Theme.amber),
+                    in: Capsule())
+        .accessibilityLabel(score.map { "Must-See-Score \($0) von 100" } ?? "Must-See-Score noch offen")
+    }
+}
+
 /// Sterne einer bestimmten Stimme; beobachtet die Stimme, damit Änderungen sofort sichtbar sind.
 struct VoteStars: View {
     @ObservedObject var vote: Vote
@@ -523,6 +651,15 @@ struct TitleRow: View {
     @ObservedObject var title: WatchTitle
     let me: String
     let partner: String
+    /// Gemeinsame Liste: eigene Vorfreude (antippbar), Vorfreude der anderen Person und Must-See-Score.
+    var interest: InterestInfo?
+
+    struct InterestInfo {
+        var mine: Int16
+        var partner: Int16
+        var score: Int?
+        var onChange: (Int16) -> Void
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -536,11 +673,26 @@ struct TitleRow: View {
                 FlowLayout {
                     ForEach(title.providerList, id: \.self) { ProviderBadge(name: $0) }
                 }
-                if let status = title.statusText(me: me, partner: partner) {
+                if let interest {
+                    HStack(spacing: 8) {
+                        Text("Vorfreude").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        InterestRating(value: interest.mine, onChange: interest.onChange).font(.subheadline)
+                    }
+                    .padding(.top, 2)
+                    Text(interest.partner > 0
+                         ? "\(partner): \(InterestRating.label(interest.partner))"
+                         : "\(partner) hat noch nicht angegeben")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if let status = title.statusText(me: me, partner: partner) {
                     Text(status)
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(title.isMatched ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
+            }
+            if let interest {
+                Spacer(minLength: 0)
+                MustSeeBadge(score: interest.score)
             }
         }
         .padding(.vertical, 2)

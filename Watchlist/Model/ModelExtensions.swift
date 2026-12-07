@@ -79,6 +79,18 @@ extension WatchTitle {
         return stars.isEmpty ? 0 : Double(stars.reduce(0, +)) / Double(stars.count)
     }
 
+    /// Wie sehr eine Person den Titel sehen will (1–5, 0 = noch nicht angegeben).
+    func interest(of memberID: String) -> Int16 { vote(of: memberID)?.interest ?? 0 }
+
+    /// Gemeinsamer Must-See-Score (0–100), sobald alle, die ihn sehen wollen, ihre Vorfreude angegeben haben.
+    /// Geometrisches Mittel: Beide müssen wirklich wollen – 5 + 5 = 100, 4 + 4 = 80, 5 + 1 = 45.
+    var mustSeeScore: Int? {
+        let values = voteList.filter { $0.decisionValue == .yes }.map { Double($0.interest) }
+        guard values.count >= 2, values.allSatisfy({ $0 > 0 }) else { return nil }
+        let product = values.reduce(1, *)
+        return Int((20 * pow(product, 1 / Double(values.count))).rounded())
+    }
+
     func ratedAt(of memberID: String?) -> Date? {
         if let memberID { return vote(of: memberID)?.ratedAt }
         return voteList.compactMap(\.ratedAt).max()

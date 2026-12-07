@@ -19,6 +19,9 @@ enum Theme {
     /// Kinorot – nur für wenige, wichtige Stellen.
     static let red = dynamic(light: (0.72, 0.20, 0.19), dark: (0.88, 0.36, 0.33))
 
+    /// Warmes Bernstein für die Vorfreude-Flammen (getrennt vom Kinorot des Popcorns).
+    static let amber = dynamic(light: (0.85, 0.45, 0.08), dark: (0.98, 0.62, 0.22))
+
     static let nightGradient = LinearGradient(colors: [nightLight, night], startPoint: .top, endPoint: .bottom)
 
     private static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {

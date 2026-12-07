@@ -13,6 +13,19 @@ enum ListKind {
     }
 }
 
+/// Sortierung der gemeinsamen Liste.
+enum SharedSort: String, CaseIterable, Identifiable {
+    case mustSee, recent, alphabetical
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .mustSee: return "Must-See-Score"
+        case .recent: return "Zuletzt hinzugefügt"
+        case .alphabetical: return "Alphabetisch"
+        }
+    }
+}
+
 enum ArchiveSection: Hashable { case seen, rejected }
 enum ArchiveScope: Hashable { case together, mine, partner }
 
@@ -42,6 +55,7 @@ struct TitleListView: View {
     @State private var section = ArchiveSection.seen
     @State private var scope = ArchiveScope.mine
     @State private var sort = ArchiveSort.recent
+    @State private var sharedSort = SharedSort.mustSee
     @State private var showAdd = false
     @State private var searchText = ""
 
@@ -75,7 +89,7 @@ struct TitleListView: View {
         _ = votes.count // Stimmen-Änderungen lösen Neuberechnung aus
         switch kind {
         case .shared:
-            return titles.filter { !$0.watched && $0.isMatched }
+            return sortedShared(titles.filter { !$0.watched && $0.isMatched })
         case .personal:
             let member = showPartnerList ? partnerID : me
             guard let member else { return [] }
@@ -95,6 +109,31 @@ struct TitleListView: View {
         case (.rejected, _):
             guard let member = archiveMember else { return [] }
             return titles.filter { $0.hasRejected(member) }
+        }
+    }
+
+    /// Must-See: erst Titel mit Score (absteigend), dann solche, bei denen nur eine Person
+    /// ihre Vorfreude angegeben hat, zuletzt der Rest – jeweils neueste zuerst.
+    private func sortedShared(_ list: [WatchTitle]) -> [WatchTitle] {
+        func alphabetical(_ a: WatchTitle, _ b: WatchTitle) -> Bool {
+            a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+        }
+        switch sharedSort {
+        case .recent:
+            return list // Fetch ist bereits nach Datum sortiert.
+        case .alphabetical:
+            return list.sorted(by: alphabetical)
+        case .mustSee:
+            func key(_ t: WatchTitle) -> (Int, Int) {
+                if let score = t.mustSeeScore { return (2, score) }
+                let partial = t.voteList.map { Int($0.interest) }.max() ?? 0
+                return (partial > 0 ? 1 : 0, partial)
+            }
+            return list.enumerated().sorted { a, b in
+                let (ka, kb) = (key(a.element), key(b.element))
+                if ka != kb { return ka > kb }
+                return a.offset < b.offset
+            }.map(\.element)
         }
     }
 
@@ -175,6 +214,9 @@ struct TitleListView: View {
                 if kind == .archive {
                     ToolbarItem(placement: .topBarTrailing) { sortMenu }
                 } else {
+                    if kind == .shared {
+                        ToolbarItem(placement: .topBarTrailing) { sharedSortMenu }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showAdd = true } label: { Image(systemName: "plus") }
                             .accessibilityLabel("Titel hinzufügen")
@@ -229,6 +271,13 @@ struct TitleListView: View {
                            editable: effectiveScope == .mine,
                            showRating: section == .seen)
             }
+        } else if kind == .shared {
+            TitleRow(title: title, me: me, partner: partner, interest: .init(
+                mine: title.interest(of: me),
+                partner: title.otherVote(than: me)?.interest ?? 0,
+                score: title.mustSeeScore,
+                onChange: { persistence.setInterest($0, on: title, by: identity) }
+            ))
         } else {
             TitleRow(title: title, me: me, partner: partner)
         }
@@ -255,6 +304,17 @@ struct TitleListView: View {
             } label: { Label("Eher nicht", systemImage: "hand.thumbsdown") }
                 .tint(.orange)
         }
+    }
+
+    private var sharedSortMenu: some View {
+        Menu {
+            Picker("Sortierung", selection: $sharedSort) {
+                ForEach(SharedSort.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("Sortieren")
     }
 
     private var sortMenu: some View {
@@ -297,7 +357,7 @@ struct TitleListView: View {
             switch kind {
             case .shared:
                 ContentUnavailableView("Noch keine Matches", systemImage: "person.2",
-                                       description: Text("Titel, die ihr beide sehen wollt, landen hier."))
+                                       description: Text("Titel, die ihr beide sehen wollt, landen hier. Mit den Flammen gebt ihr eure Vorfreude an – daraus entsteht euer Must-See-Score."))
             case .personal:
                 ContentUnavailableView("Leer", systemImage: "tray",
                                        description: Text(showPartnerList
